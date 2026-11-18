@@ -38,8 +38,15 @@
         }
         input:focus { border-color: #2c7da0; box-shadow: 0 0 0 4px rgba(44,125,160,0.1); }
         .status {
-            background: #f0f6fa; padding: 16px 22px; border-radius: 30px; margin-top: 24px;
-            color: #1e4a6b; border-left: 6px solid #2c7da0; word-break: break-word;
+            background: #f0f6fa; padding: 24px 26px; border-radius: 30px; margin-top: 24px;
+            color: #1e4a6b; border-left: 8px solid #2c7da0; word-break: break-word;
+            font-size: 1.35rem; font-weight: 800; text-align: center; line-height: 1.4;
+            box-shadow: 0 10px 24px rgba(0,0,0,0.18);
+            animation: statusFlash 0.9s ease-in-out infinite;
+        }
+        @keyframes statusFlash {
+            0%, 100% { transform: scale(1); opacity: 1; }
+            50% { transform: scale(1.04); opacity: 0.55; }
         }
         .hidden { display: none; }
         .register-box { background: #f8fafc; padding: 28px; border-radius: 32px; margin-top: 16px; }
@@ -273,7 +280,6 @@
                         <button class="btn btn-primary" id="startBtn" ${!hasDevice || !hasGps ? 'disabled' : ''}>
                             📋 Start / Finish Work
                         </button>
-                        <button class="btn btn-secondary" id="otherBtn">🔧 Other Services</button>
                     </div>
                     
                     <div id="statusMessage" class="status hidden"></div>
@@ -286,7 +292,6 @@
 
             // ---------- Event Listeners ----------
             document.getElementById('startBtn')?.addEventListener('click', handleWork);
-            document.getElementById('otherBtn')?.addEventListener('click', handleOther);
             
             const enableBtn = document.getElementById('enableGpsBtn');
             if (enableBtn) {
@@ -348,22 +353,6 @@
             document.getElementById('backBtn').addEventListener('click', () => renderWelcome());
         }
 
-        // ========== RENDER: OTHER SERVICES ==========
-        function renderOther() {
-            document.getElementById('app').innerHTML = `
-                <div style="text-align:center; padding:20px 0;">
-                    <div style="font-size:4rem; margin-bottom:20px;">🛠️</div>
-                    <h2 style="color:#1e4a6b; margin-bottom:16px;">Other Services</h2>
-                    <p style="color:#3c6e71; margin-bottom:32px;">This page is intentionally empty.</p>
-                    <button class="btn btn-primary" id="backBtn" style="margin:0 auto;">← Back to Welcome</button>
-                    <p style="font-size:0.8rem; color:#5f7d95; margin-top:24px; text-align:center;">
-                        TeleTech - 2026 - Created by Ahmed Zekri
-                    </p>
-                </div>
-            `;
-            document.getElementById('backBtn').addEventListener('click', () => renderWelcome());
-        }
-
         // ========== HANDLE: REGISTRATION ==========
         async function handleRegister() {
             const nidInput = document.getElementById('nidInput');
@@ -407,79 +396,66 @@
 
         // ========== HANDLE: WORK (REQUIRES REAL GPS) ==========
         async function handleWork() {
+            const startBtn = document.getElementById('startBtn');
             const statusEl = document.getElementById('statusMessage');
             statusEl.classList.remove('hidden');
-            
+
             if (!deviceId) {
                 statusEl.innerHTML = '⚠️ No device ID. Redirecting to registration...';
                 statusEl.style.background = '#ffebee';
                 setTimeout(() => renderRegisterNID(), 1500);
                 return;
             }
-            
+
             if (!gpsPermission) {
                 statusEl.innerHTML = '❌ Real GPS not enabled. Please activate GPS first.';
                 statusEl.style.background = '#ffebee';
                 return;
             }
-            
+
+            if (startBtn) startBtn.disabled = true;
+
             try {
                 statusEl.innerHTML = '🛰️ Verifying real GPS before work event...';
-                
+
                 // CRITICAL: Re-verify GPS for every work attempt
                 // This will catch any fake GPS that was activated after initial permission
                 const gpsResult = await requestRealGpsWithViolationLogging();
-                
+
                 if (!gpsResult.success) {
                     // Violation detected and logged
                     gpsPermission = false;
                     renderWelcome();
                     throw new Error(`GPS violation: ${gpsResult.reason}`);
                 }
-                
+
                 // If we get here, we have a fresh real GPS fix
                 const location = lastRealGpsString;
                 const accuracy = gpsAccuracy;
-                
+
                 const now = new Date();
                 const date = now.toLocaleDateString('en-CA');
                 const time = now.toLocaleTimeString('en-GB', { hour12: false });
-                
+
                 statusEl.innerHTML = `📤 Sending work event to Google Sheets (accuracy: ${accuracy}m)...`;
-                
+
                 const row = [date, time, deviceId, location, 'WORK_EVENT', `Accuracy: ${accuracy}m`, 'REAL_GPS_VERIFIED'];
                 await sendToSheet(row);
-                
+
                 statusEl.innerHTML = `✅ Work event recorded! Real GPS: ${location} (${accuracy}m)`;
                 statusEl.style.background = '#e3f2ed';
-                
+
             } catch (error) {
                 statusEl.innerHTML = '❌ ' + error.message;
                 statusEl.style.background = '#ffebee';
+            } finally {
+                // renderWelcome() may have rebuilt the screen with its own locked
+                // button; only unlock the exact button this run disabled.
+                const btn = document.getElementById('startBtn');
+                if (btn && btn === startBtn) btn.disabled = false;
             }
         }
 
-        // ========== HANDLE: OTHER ==========
-        function handleOther() {
-            renderOther();
-        }
-
-        function compareLocations(locations) {
-            if (!locations.gps || !locations.network) {
-                alert('gps'+locations.gps.coords+'network'+locations.network.coords)
-                return
-            }
-  
-            const distance = calculateDistance(
-            locations.gps.coords,
-            locations.network.coords
-            )
-            alert('step 2'+distance+'!')
-            // If GPS and network locations are very different
-            if (distance > 1000) { // More than 1km difference
-            alert('Fake GPS')
-            }
-        }
         // ========== START ==========
         window.addEventListener('DOMContentLoaded', init);
     </script>
