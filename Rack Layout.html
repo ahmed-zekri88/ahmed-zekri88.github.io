@@ -4280,7 +4280,7 @@ body.view-only #sidebar-left .side-form, body.view-only #add-rack-btn, body.view
     paintIndicator('sync-indicator',`${syncQueue.length} pending · sending`,'warn');
     try{
       const body=job.patches
-        ?JSON.stringify({action:'patch',requestId:job.requestId,spreadsheetId:'1GLZ917jgwVOjQKelKs5emjnsLStk87pMrdZKOe1QtWo',gid:270720397,deviceId:job.deviceId,baseRevision:Number(job.baseRevision||0),updatedAt:job.updatedAt,rackId:state.activeRackId,phase:state.phase,patches:job.patches})
+        ?JSON.stringify({action:'patch',requestId:job.requestId,spreadsheetId:'1GLZ917jgwVOjQKelKs5emjnsLStk87pMrdZKOe1QtWo',gid:1846427264,deviceId:job.deviceId,baseRevision:Number(job.baseRevision||0),updatedAt:job.updatedAt,rackId:state.activeRackId,phase:state.phase,patches:job.patches})
         :JSON.stringify({action:'save',requestId:job.requestId,spreadsheetId:'1GLZ917jgwVOjQKelKs5emjnsLStk87pMrdZKOe1QtWo',gid:270720397,deviceId:job.deviceId,updatedAt:job.updatedAt,data:job.data});
       // Existing pre-patch queue entries remain compatible; new saves upload only changed paths.
       await fetch(endpoint,{method:'POST',mode:'no-cors',headers:{'Content-Type':'text/plain;charset=utf-8'},body});
