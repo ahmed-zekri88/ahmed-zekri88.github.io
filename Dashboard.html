@@ -1,0 +1,2709 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Live Tracker</title>
+<link rel="stylesheet"
+      href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+      integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
+      crossorigin=""/>
+<style>
+    * { box-sizing:border-box; }
+    [hidden] { display:none !important; }
+    body { font-family:system-ui, sans-serif; margin:0; padding:10px 12px; height:100dvh; min-height:580px; display:flex; flex-direction:column; gap:8px; background:#f7f8fa; color:#222; }
+    .app-header { display:grid; grid-template-columns:1fr auto 1fr; align-items:center; gap:12px; }
+    .app-header .header-left { display:flex; align-items:center; }
+    .app-header .header-center { display:flex; align-items:center; justify-content:center; gap:16px; flex-wrap:wrap; }
+    .app-header .header-right { display:flex; align-items:center; justify-content:flex-end; gap:12px; flex-wrap:wrap; }
+    h1 { font-size:1.2rem; margin:0; color:#29364c; }
+    h2 { font-size:1rem; margin:.5rem 0; }
+    #status { margin:0; font-size:.85rem; }
+    #status:empty { display:none; }
+    .controls { display:flex; gap:.5rem; flex-wrap:wrap; margin:.5rem 0; align-items:center; }
+    input, select, button { padding:.4rem .5rem; font:inherit; font-size:.85rem; }
+    button { cursor:pointer; }
+    input, select { border:1px solid #cbd2de; border-radius:4px; }
+    button:focus-visible, input:focus-visible, select:focus-visible { outline:2px solid #4466aa; outline-offset:2px; }
+    table { border-collapse:collapse; width:100%; background:#fff; }
+    th, td { border:1px solid #ddd; padding:.4rem .6rem; font-size:.82rem; vertical-align:top; }
+    th { background:#eef; position:sticky; top:0; z-index: 10; }
+
+    #summaryTable th.shrink, #summaryTable td.shrink { white-space:nowrap; width:1%; }
+    #summaryTable th:first-child, #summaryTable td:first-child { min-width:175px; }
+    #summaryTable th.expand, #summaryTable td.expand { width:100%; min-width:240px; }
+    #summaryTable th { background:#e9eef6; color:#34435a; padding:.55rem .65rem; }
+    #summaryTable td.shrink { padding:.45rem .65rem; vertical-align:middle; height:var(--summary-row-height, 56px); }
+    #summaryWrap { flex:1; min-height:340px; overflow:auto; border:1px solid #cbd2de; border-radius:6px; background:#fff; --summary-row-height:56px; }
+    .map-cell { padding:0 !important; }
+    #map { position:sticky; top:var(--summary-header-height, 38px); height:var(--map-height, 500px); min-height:300px; width:100%; background:#e5e5e5; z-index:1; }
+    .leaflet-control-attribution { display:none !important; }
+
+    .clock-alarm-area { display:flex; align-items:center; gap:14px; flex-wrap:wrap; padding:3px 7px; border-radius:6px; color:#38455a; }
+    .clock-alarm-area.ringing { animation:clock-alarm-flash .6s ease-in-out infinite; }
+    .live-info { display:flex; align-items:baseline; gap:10px; font-size:.78rem; flex-wrap:wrap; }
+    .live-info .live-time { font-family:ui-monospace, monospace; font-weight:800; font-size:1.2rem; color:#244779; }
+    .live-info .live-date { color:#526079; font-size:.75rem; }
+    .alarm-box { display:flex; align-items:center; gap:6px; font-size:.75rem; color:#38455a; flex-wrap:wrap; }
+    .alarm-box input[type=time] { padding:.2rem .3rem; font-size:.75rem; }
+    .alarm-box button { padding:.2rem .45rem; font-size:.72rem; }
+    .alarm-list { display:flex; gap:4px; flex-wrap:wrap; }
+    .alarm-item { display:inline-flex; align-items:center; gap:4px; padding:2px 5px; border-radius:4px; background:#edf3fc; color:#244779; font-size:.72rem; }
+    .alarm-remove { border:0; background:transparent; padding:0 2px; color:#8a1c1c; font-size:.8rem; }
+    @keyframes clock-alarm-flash { 0%,100% { background:#ffe1e5; box-shadow:0 0 0 2px #c8102e88; } 50% { background:#fff; box-shadow:0 0 0 0 #c8102e00; } }
+
+    .gmap-pin svg { filter: drop-shadow(0px 3px 4px rgba(0,0,0,0.4)); }
+    .stats { margin:1rem 0; padding:1rem; background:#fff; border:1px solid #ddd; border-radius:6px; }
+    .error { color:#b00; font-weight:bold; }
+    .loading { color:#555; font-style:italic; }
+    .badge { display:inline-block; padding:.15rem .5rem; border-radius:10px; font-size:.75rem; }
+    .badge.done { background:#e3f6e3; color:#1c6b1c; }
+    .badge.live { background:#fff3cd; color:#7a5b00; }
+    .badge.warn { background:#fde2e2; color:#8a1c1c; }
+    .nid-cell { font-family: ui-monospace, monospace; font-size:.8rem; color:#445; }
+    .device-label { font-weight:600; }
+    .time-cell { font-family: ui-monospace, monospace; font-size:.8rem; white-space:nowrap; }
+    .loc-tag { display:block; width:fit-content; max-width:170px; margin-top:3px; padding:1px 7px; border-radius:9px; background:#f1ebfa; color:#5e3a99; border:1px solid #d9c9f2; font-size:.7rem; font-weight:600; font-family:inherit; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    .vac-cell { text-align:center; }
+    .vac-day { display:inline-block; max-width:100%; padding:.1rem .5rem; color:#111; font-weight:800; font-size:.86rem; font-family:inherit; direction:rtl; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; vertical-align:middle; text-decoration:none; }
+    .vac-day, .vac-day * { text-decoration:none !important; }
+    .vac-day.absent { color:#b00020; }
+    .vac-rep { margin-left:8px; color:#b00020; font-size:.72rem; font-weight:700; direction:ltr; unicode-bidi:embed; }
+    .vac-inf { color:#5e3a99; font-weight:800; font-size:.95rem; }
+    .to-hint { display:none; color:#5e3a99; font-weight:800; }
+    #vacToLabel.open-ended .to-hint { display:inline; }
+
+    .section-head { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+    .section-toggle { border:0; background:transparent; font-size:.95rem; color:#34435a; cursor:pointer; padding:0 .2rem; font-weight:700; }
+    .section-toggle:hover { color:#244779; }
+    .section-search { padding:.25rem .45rem; font-size:.78rem; border:1px solid #cbd2de; border-radius:4px; width:200px; margin-left:auto; }
+    .section-body[hidden] { display:none !important; }
+    .settings-section h3, .settings-section h4 { display:flex; align-items:center; gap:6px; }
+
+    .scope-bar { margin:0; align-items:center; }
+    .scope-bar label { display:flex; align-items:center; gap:5px; font-size:.8rem; font-weight:600; }
+    #projectDeviceWrap { overflow:auto; max-height:44vh; border:1px solid #cbd2de; border-radius:6px; }
+    #creditWrap, #vacWrap { overflow:auto; max-height:44vh; border:1px solid #cbd2de; border-radius:6px; margin-top:.4rem; }
+    #creditTable { width:100%; min-width:620px; table-layout:fixed; }
+    #creditTable th, #creditTable td { padding:.25rem .3rem; }
+    #creditTable th { font-size:clamp(.58rem,.5rem + .35vw,.74rem); line-height:1.25; overflow-wrap:anywhere; }
+    #creditTable th:first-child, #creditTable td:first-child { width:clamp(108px,16vw,205px); position:sticky; left:0; z-index:2; background:#fff; }
+    #creditTable thead th:first-child { z-index:3; background:#e9eef6; font-size:.72rem; }
+    #creditTable td { text-align:center; }
+    #creditTable td:first-child { text-align:left; }
+    .credit-input { width:100%; max-width:60px; text-align:center; padding:.2rem .1rem; font-size:clamp(.68rem,.62rem + .25vw,.82rem); }
+    .credit-used { display:block; font-size:clamp(.52rem,.48rem + .2vw,.66rem); color:#667; }
+    #creditTable td.over .credit-input { border-color:#c8102e; background:#fff1f3; font-weight:700; }
+    #creditTable td.over .credit-used { color:#b00020; font-weight:700; }
+    .credit-device { display:flex; flex-direction:column; gap:1px; }
+    .credit-device small { color:#778; font-family:ui-monospace, monospace; font-size:.66rem; }
+    #vacStatus, #vacAlertNote { font-size:.75rem; color:#526079; }
+    #vacStatus:empty, #vacAlertNote:empty { display:none; }
+    #vacTable td { font-size:.78rem; vertical-align:middle; }
+    #vacTable input, #vacTable select { font-size:.75rem; padding:.2rem .3rem; }
+    #vacTable .vac-del { padding:.2rem .4rem; font-size:.72rem; }
+    #vacTable td.over { color:#b00020; font-weight:800; }
+    #vacKey { max-width:230px; }
+    @media (max-width:760px) {
+        #creditTable { min-width:520px; }
+        #creditTable th:first-child, #creditTable td:first-child { min-width:96px; }
+    }
+
+    #vacancyAlerts { background:#fff; border:1px solid #d8dee9; border-radius:8px; padding:.5rem .65rem; max-height:28vh; overflow:auto; }
+    #vacancyAlerts h3 { margin:0 0 .4rem; font-size:.85rem; display:flex; align-items:center; gap:.4rem; }
+    #vacancyAlerts ul { list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:4px; }
+    .vac-alert { font-size:.78rem; border-left:4px solid #b9c4d6; background:#f4f7fb; padding:.3rem .5rem; border-radius:0 4px 4px 0; }
+    .vac-alert.dismissible { display:flex; align-items:flex-start; justify-content:space-between; gap:.5rem; }
+    .vac-alert .vac-alert-text { flex:1; min-width:0; }
+    .vac-alert-dismiss { border:0; background:transparent; color:inherit; cursor:pointer; font-size:1rem; line-height:1; padding:0 .15rem; opacity:.7; }
+    .vac-alert-dismiss:hover { opacity:1; }
+    .vac-alert strong { font-weight:800; }
+    .vac-alert.over { border-left-color:#c8102e; background:#fff1f3; color:#8a1220; }
+    .vac-alert.warn { border-left-color:#e08a00; background:#fff8e6; color:#7a5200; }
+    .vac-alert.info { border-left-color:#2f6fbf; background:#eef5ff; color:#204b7d; }
+    .vac-more { font-size:.72rem; color:#667; padding:.15rem .5rem; }
+    #vacAlertCount { background:#e9eef6; color:#34435a; }
+
+    .tabs { display:flex; gap:.2rem; margin:0; flex-wrap:wrap; }
+    .tab-btn { border:1px solid transparent; background:transparent; padding:.4rem .85rem; font-size:.85rem; font-weight:600; color:#667; border-radius:5px; }
+    .tab-btn:hover { background:#e9eef6; color:#334; }
+    .tab-btn.active { color:#244779; border-color:#cbd8ed; background:#e7eefb; }
+    .tab-panel { display:none; min-height:0; }
+    .tab-panel.active { display:block; flex:1; overflow:auto; }
+    #tab-dashboard.active { display:flex; flex-direction:column; gap:6px; overflow:visible; }
+    .dashboard-toolbar { display:flex; align-items:center; gap:8px 16px; flex-wrap:wrap; }
+    .dashboard-toolbar h2 { font-size:.9rem; margin:0; }
+    #summaryControls { margin:0; gap:6px; font-size:.8rem; }
+    #dateSelect, #dashboardProjectSelect { padding:.3rem .4rem; font-size:.8rem; }
+    .theme-switch-wrap { display:flex; flex-direction:column; align-items:center; gap:2px; flex:0 0 auto; }
+    .session-box { display:flex; align-items:center; gap:8px; font-size:.8rem; color:#38455a; }
+    .signout-icon { display:inline-flex; align-items:center; justify-content:center; width:30px; height:30px; padding:4px; border:1px solid #cbd2de; border-radius:5px; background:#fff; color:#41536e; }
+    .signout-icon:hover { background:#eef3fb; color:#244779; }
+    .signout-icon svg { width:18px; height:18px; }
+    .theme-toggle { position:relative; display:block; width:60px; height:30px; padding:0; overflow:hidden; border:2px solid #d7b900; border-radius:999px; background:linear-gradient(180deg,#ffe500,#f4ca00); color:#fff; box-shadow:inset 0 2px 4px #9a7b0080, 0 1px 2px #0002; transition:background .25s,border-color .25s; }
+    .theme-toggle .theme-symbol { position:absolute; top:50%; z-index:1; width:17px; transform:translateY(-50%); color:#fff9b3; font-size:14px; line-height:1; text-align:center; text-shadow:0 1px 2px #b09200; pointer-events:none; }
+    .theme-toggle .theme-symbol.sun { left:3px; }
+    .theme-toggle .theme-symbol.moon { right:3px; color:#d8efff; }
+    .theme-toggle .theme-knob { position:absolute; top:1px; left:32px; z-index:2; width:24px; height:24px; border:2px solid #fffbe7; border-radius:50%; background:linear-gradient(145deg,#fffef4,#f1e7b8); box-shadow:0 2px 4px #765d0080,inset 0 1px 2px #fff; transition:left .25s,background .25s; }
+    .theme-label { color:#c9a900; font-size:.58rem; font-weight:900; letter-spacing:.06em; line-height:1; }
+    body.dark-theme .theme-toggle { border-color:#287bd0; background:linear-gradient(180deg,#54aaff,#3289e6); box-shadow:inset 0 2px 4px #1454a880,0 1px 2px #0003; }
+    body.dark-theme .theme-toggle .theme-knob { left:1px; border-color:#e9f7ff; background:linear-gradient(145deg,#fff,#cdeaff); box-shadow:0 2px 4px #1454a880,inset 0 1px 2px #fff; }
+    body.dark-theme .theme-label { color:#5fa9f3; }
+    body.dark-theme .theme-toggle { color:#fff; }
+    .vac-to-mode { font-size:.74rem; padding:.2rem .3rem; }
+    #vacTo[hidden], #vacToMode[hidden] { display:none !important; }
+    .theme-toggle:focus-visible { outline:3px solid #4466aa; outline-offset:3px; }
+    body.dark-theme { background:#111827; color:#e5e7eb; }
+    body.dark-theme h1, body.dark-theme h2, body.dark-theme .section-toggle { color:#e5e7eb; }
+    body.dark-theme .settings-section, body.dark-theme .stats, body.dark-theme .manage-block,
+    body.dark-theme #vacancyAlerts, body.dark-theme .login-card, body.dark-theme .point-collector { background:#1f2937; color:#e5e7eb; border-color:#374151; }
+    body.dark-theme table { background:#1f2937; color:#e5e7eb; }
+    body.dark-theme th { background:#293548; color:#e5e7eb; border-color:#475569; }
+    body.dark-theme td { border-color:#374151; }
+    body.dark-theme #summaryTable th { background:#293548; color:#e5e7eb; }
+    body.dark-theme #summaryWrap, body.dark-theme #projectDeviceWrap, body.dark-theme #creditWrap, body.dark-theme #vacWrap { background:#1f2937; border-color:#475569; }
+    body.dark-theme input, body.dark-theme select, body.dark-theme button:not(.vis-toggle):not(.section-toggle):not(.theme-toggle) { background:#273449; color:#e5e7eb; border-color:#4b5563; }
+    body.dark-theme .tab-btn { color:#cbd5e1; }
+    body.dark-theme .tab-btn.active { color:#bfdbfe; background:#263b5c; border-color:#44618b; }
+    body.dark-theme .tab-btn:hover { background:#293548; color:#fff; }
+    body.dark-theme .session-box, body.dark-theme .clock-alarm-area, body.dark-theme .alarm-box,
+    body.dark-theme .live-info .live-date, body.dark-theme .mapping-note, body.dark-theme .refresh-note,
+    body.dark-theme .manage-count, body.dark-theme .section-toggle { color:#cbd5e1; }
+    body.dark-theme .live-info .live-time { color:#bfdbfe; }
+    body.dark-theme .report-table td:first-child, body.dark-theme .report-table th:first-child,
+    body.dark-theme #creditTable th:first-child, body.dark-theme #creditTable td:first-child { background:#1f2937; }
+    body.dark-theme #creditTable thead th:first-child { background:#293548; }
+    body.dark-theme .leaflet-popup-content-wrapper, body.dark-theme .leaflet-popup-tip { background:#1f2937; color:#e5e7eb; }
+    body.dark-theme .leaflet-control-layers { background:#1f2937; color:#e5e7eb; border-color:#4b5563; }
+    body.dark-theme .leaflet-control-layers-separator { border-color:#4b5563; }
+    .dashboard-footer { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+    .dashboard-footer .refresh-note { margin:0; margin-left:auto; font-size:.7rem; }
+
+    .device-line { display:flex; align-items:center; gap:.35rem; flex-wrap:wrap; }
+    .mapping-note { font-size:.75rem; color:#667; margin-top:.5rem; }
+
+    .refresh-note { font-size:.75rem; color:#889; margin-top:.5rem; }
+    .refresh-dot { display:inline-block; width:8px; height:8px; border-radius:50%; background:#5a6; margin-right:.25rem; vertical-align:middle; }
+    .refresh-dot.error { background:#c44; }
+
+    tr.dragging { opacity:.4; }
+    tr.drag-over { outline:2px dashed #4466aa; }
+    .reorder-hint { font-size:.75rem; color:#889; margin:.25rem 0 .5rem; }
+    .no-time { color:#aaa; font-style:italic; }
+    .toggle-label { font-size:.82rem; display:flex; align-items:center; gap:.3rem; }
+
+    .report-table-wrap { overflow:auto; max-height:58vh; margin-top:.6rem; }
+    .report-table { min-width:680px; }
+    .report-table th, .report-table td { text-align:center; white-space:nowrap; }
+    .report-table td:first-child, .report-table th:first-child { text-align:left; position:sticky; left:0; background:#fff; z-index:2; }
+    .report-present { background:#e3f6e3; color:#1c6b1c; font-weight:700; }
+    .report-absent { background:#fde2e2; color:#8a1c1c; font-weight:700; }
+    .report-vac { background:#fff3cd; color:#7a5b00; font-weight:700; }
+    .report-hours { display:block; margin-top:3px; font-size:.68rem; line-height:1.25; font-weight:500; color:#334; }
+    .report-vac-type { display:block; margin-top:2px; font-size:.66rem; font-weight:600; color:#7a5200; direction:rtl; }
+    .report-date-head { display:block; font-size:.7rem; }
+    .report-date-head small { display:block; font-weight:600; color:#556; font-size:.66rem; }
+    .report-actions { display:flex; gap:.5rem; align-items:center; margin:.5rem 0; }
+    @media print {
+        body { height:auto; min-height:0; display:block; background:#fff; }
+        .app-header, #status, .tabs, .controls, #loginGate, .report-actions { display:none !important; }
+        .tab-panel { display:none !important; }
+        #tab-report { display:block !important; overflow:visible !important; }
+        #tab-report .settings-section { break-inside:auto; border:0; }
+        .report-table-wrap { max-height:none !important; height:auto !important; overflow:visible !important; width:100%; }
+        .report-table { min-width:0 !important; width:100% !important; table-layout:auto; }
+        .report-table th, .report-table td { position:static !important; white-space:normal !important; }
+        .report-table thead { display:table-header-group; }
+        .report-table tr { break-inside:avoid; }
+        body.printing-report > *:not(#tab-report) { display:none !important; }
+        body.printing-report #tab-report > *:not(.print-active) { display:none !important; }
+        body.printing-report #tab-report .settings-section.print-active > :not(.print-selected) { display:none !important; }
+        body.printing-report #tab-report .settings-section.print-active { display:block !important; }
+        body.printing-report .report-actions { display:block !important; margin:0 0 8px; }
+        body.printing-report .report-actions button { display:none !important; }
+    }
+
+    .settings-section { margin:1.5rem 0; padding:1rem; background:#fff; border:1px solid #ddd; border-radius:8px; }
+    .settings-section h3 { margin:0 0 .75rem; font-size:.95rem; }
+    .drag-handle { cursor:grab; color:#99a; font-size:1rem; padding:0 .15rem; user-select:none; line-height:1; }
+    .drag-handle:active { cursor:grabbing; }
+    .vis-toggle { cursor:pointer; font-size:1rem; border:none; background:transparent; padding:0 .2rem; }
+    .vis-toggle:hover { transform:scale(1.15); }
+    .vis-toggle.hidden { opacity:.35; }
+    .name-input-settings { border:1px solid #ccd; border-radius:4px; padding:.3rem .45rem; font-size:.85rem; width:100%; box-sizing:border-box; background:#fcfcff; }
+    .name-input-settings:focus { outline:2px solid #88a; background:#fff; }
+    .raw-dev { font-family: ui-monospace, monospace; font-size:.75rem; color:#778; }
+    .badge-hidden { background:#eee; color:#888; }
+
+    .path-pick { display:block; padding:.15rem 0; color:#1a4fa0; cursor:pointer; text-decoration:none; }
+    .path-pick:hover { text-decoration:underline; }
+    .device-row.clickable { cursor:pointer; }
+    .device-row.clickable:hover { background:#f0f4ff; }
+    .device-row.selected { background:#e6efff; }
+    .device-row.selected .device-label { font-weight:800; color:#173a8a; }
+    #areaStatus { font-size:.75rem; color:#526079; }
+    #areaStatus:empty { display:none; }
+    #areaList { display:flex; gap:.4rem; flex-wrap:wrap; padding:0; margin:0; list-style:none; }
+    #areaList:empty::after { content:'No saved points.'; color:#778; font-size:.82rem; }
+    #areaList li { display:flex; align-items:center; gap:.4rem; padding:.25rem .5rem; background:#eee8fb; border-radius:5px; }
+    #areaList button { padding:.2rem .4rem; font-size:.75rem; }
+    .area-show, .area-map-label, .area-popup-name { display:inline-flex; align-items:center; gap:.3rem; }
+    .area-map-label { white-space:nowrap; cursor:pointer; }
+    .area-count-badge { display:inline-flex; align-items:center; justify-content:center; min-width:16px; height:16px; padding:0 4px; border-radius:8px; background:#5e3a99; color:#fff; font-size:.65rem; font-weight:800; line-height:1; }
+    #map.placing-area { cursor:crosshair; }
+    .area-center { background:#7846ad; border:2px solid #fff; border-radius:50%; box-shadow:0 1px 4px #333; }
+    .area-popup-title { font-weight:800; color:#5e3a99; margin-bottom:.25rem; }
+    .area-popup-title small { display:block; margin-top:2px; color:#667; font-weight:500; }
+    .area-device-list { margin:.4rem 0 0; padding-left:1.1rem; max-height:220px; overflow:auto; }
+    .area-device-list li { margin:.2rem 0; }
+    .area-device-list time { color:#667; font-size:.75rem; margin-left:.35rem; }
+    .area-popup-empty { margin:.45rem 0 0; color:#778; font-size:.82rem; }
+    .path-direction { pointer-events:none; }
+    .device-row.new-location td.shrink { animation:row-flash 1.2s ease-in-out infinite; }
+    .device-row.new-location td:first-child { box-shadow:inset 5px 0 #dc1828; }
+    .device-row.new-location .device-label { color:#b00020; font-size:1rem; font-weight:900; }
+    .device-row.new-location .device-label::after { content:'NEW'; display:inline-block; margin-left:8px; padding:2px 5px; border-radius:3px; background:#c8102e; color:#fff; font-size:.65rem; vertical-align:middle; }
+    .gmap-pin.new-location svg { position:relative; z-index:1; transform-origin:50% 100%; animation:location-flash 1.2s ease-in-out infinite; }
+    .gmap-pin.new-location::before, .gmap-pin.new-location::after { content:''; position:absolute; left:50%; bottom:-10px; width:64px; height:64px; border:3px solid #ed1635; border-radius:50%; background:#ef233c22; pointer-events:none; animation:location-ring 1.8s ease-out infinite; }
+    .gmap-pin.new-location::after { animation-delay:.9s; }
+    #newLocationStatus { margin:0; color:#b00020; font-size:.8rem; font-weight:800; }
+    #newLocationStatus:not(:empty) { padding:4px 8px; background:#ffe2e7; border:1px solid #ef9ba9; border-radius:4px; }
+    @keyframes row-flash { 0%, 100% { background:#ffb9c2; } 50% { background:#fff0f2; } }
+    @keyframes location-flash { 0%, 100% { transform:scale(1.85); filter:drop-shadow(0 0 10px #f00030); } 50% { transform:scale(1.5); filter:drop-shadow(0 0 4px #f00030); } }
+    @keyframes location-ring { 0% { transform:translateX(-50%) scale(.5); opacity:1; } 100% { transform:translateX(-50%) scale(1.6); opacity:0; } }
+    @media (max-width:1000px) {
+        .app-header { grid-template-columns:1fr; }
+        .app-header .header-center { justify-content:flex-start; }
+        .app-header .header-right { justify-content:flex-end; }
+        .dashboard-toolbar h2 { display:none; }
+    }
+    @media (max-width:600px) {
+        body { padding:6px; }
+        .app-header { gap:6px; }
+        h1 { font-size:.85rem; }
+        .tab-btn { padding:.35rem .5rem; font-size:.75rem; }
+        .dashboard-toolbar { gap:6px; }
+        .section-search { width:140px; }
+    }
+    @media (prefers-reduced-motion:reduce) {
+        .device-row.new-location td.shrink { animation:none; background:#ffd1d8; }
+        .gmap-pin.new-location svg { animation:none; transform:scale(1.7); filter:drop-shadow(0 0 8px #f00030); }
+        .gmap-pin.new-location::before { animation:none; transform:translateX(-50%); opacity:1; }
+        .gmap-pin.new-location::after { display:none; }
+        .clock-alarm-area.ringing { animation:none; background:#ffe1e5; box-shadow:0 0 0 2px #c8102e88; }
+    }
+
+    #loginGate { position:fixed; inset:0; z-index:2000; display:flex; align-items:center; justify-content:center; padding:16px; background:#233246; }
+    #loginGate[hidden] { display:none; }
+    .login-card { width:100%; max-width:340px; background:#fff; border-radius:8px; padding:20px; box-shadow:0 12px 34px #0005; }
+    .login-card h2 { margin:0; font-size:1.05rem; border:none; padding:0; }
+    .login-card .login-sub { margin:2px 0 14px; color:#5c6b80; font-size:.8rem; }
+    .login-card label { display:block; margin:0 0 10px; font-size:.8rem; color:#38455a; }
+    .login-card input { width:100%; margin-top:4px; }
+    .login-card button { width:100%; padding:.55rem; border:none; border-radius:5px; background:#2f5db3; color:#fff; font-weight:700; }
+    .login-card button:hover { background:#28519c; }
+    #loginError { min-height:1.1rem; margin:8px 0 0; color:#b00020; font-size:.8rem; font-weight:700; }
+    .auth-note { margin:12px 0 0; font-size:.7rem; line-height:1.35; color:#6b7889; }
+
+    .session-box { display:flex; align-items:center; gap:8px; font-size:.8rem; color:#38455a; }
+    .session-box strong { color:#22406b; }
+    .project-badge { padding:2px 7px; border-radius:10px; background:#e7eefb; color:#244779; font-size:.7rem; font-weight:700; }
+
+
+    .manage-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(290px,1fr)); gap:14px; }
+    .manage-block { border:1px solid #e0e5ee; border-radius:6px; padding:.7rem; }
+    .manage-block h4 { margin:0 0 .5rem; font-size:.85rem; }
+    .manage-block .controls { margin:.5rem 0 0; }
+    .manage-list { margin:0; padding:0; list-style:none; display:flex; flex-direction:column; gap:6px; }
+    .manage-list li { display:flex; align-items:center; gap:6px; font-size:.8rem; }
+    .manage-list li > input { flex:1; min-width:0; }
+    .manage-list button { padding:.25rem .45rem; font-size:.72rem; }
+    .pm-project-assignments { display:flex; flex:1 1 220px; flex-wrap:wrap; gap:4px; min-width:180px; }
+    .pm-project-assignments label { display:inline-flex; align-items:center; gap:4px; padding:3px 7px; border:1px solid #d5dce7; border-radius:5px; white-space:nowrap; cursor:pointer; }
+    .pm-project-assignments input { margin:0; }
+    body.dark-theme .pm-project-assignments label { border-color:#4b5563; }
+    .manage-count { color:#667; font-size:.72rem; white-space:nowrap; }
+    .manage-empty { color:#778; font-size:.78rem; }
+    #accountStatus { margin:.5rem 0 0; font-size:.78rem; color:#2c6a2c; }
+
+    .point-collector { position:fixed; z-index:1500; background:#fff; border:1px solid #cbd2de; border-radius:8px; box-shadow:0 6px 24px #0003; padding:12px 14px; min-width:230px; display:none; }
+    .point-collector.open { display:block; }
+    .point-collector h4 { margin:0 0 8px; font-size:.88rem; color:#29364c; }
+    .point-collector label { display:block; margin:0 0 8px; font-size:.78rem; color:#38455a; }
+    .point-collector input, .point-collector select { width:100%; margin-top:3px; }
+    .point-collector .pc-actions { display:flex; gap:6px; margin-top:10px; }
+    .point-collector .pc-actions button { flex:1; padding:.35rem; font-size:.78rem; border-radius:4px; border:1px solid #cbd2de; }
+    .point-collector .pc-actions .pc-save { background:#2f5db3; color:#fff; border-color:#2f5db3; font-weight:700; }
+    .point-collector .pc-actions .pc-cancel { background:#f0f2f6; }
+    .point-collector .pc-close { position:absolute; top:6px; right:8px; border:0; background:transparent; font-size:1rem; cursor:pointer; color:#889; }
+
+    .leaflet-control-addpoint { background:#fff; border:2px solid rgba(0,0,0,0.2); border-radius:4px; cursor:pointer; }
+    .leaflet-control-addpoint a { display:flex; align-items:center; justify-content:center; width:34px; height:34px; font-size:1.2rem; color:#5e3a99; text-decoration:none; font-weight:800; }
+    .leaflet-control-addpoint a:hover { background:#f0ebfa; }
+</style>
+</head>
+<body>
+
+<div id="loginGate">
+    <form class="login-card" id="loginForm" autocomplete="off">
+        <h2>Live Tracker</h2>
+        <p class="login-sub">Sign in to continue</p>
+        <label>Username <input id="loginUser" required maxlength="60"></label>
+        <label>Password <input id="loginPass" type="password" required maxlength="80"></label>
+        <button type="submit">Sign in</button>
+        <p id="loginError" role="alert"></p>
+        <p class="auth-note">These rules are enforced inside this browser only. Anyone who can open this file can also read or change it, so this is a convenience gate, not real protection for the sheet data.</p>
+    </form>
+</div>
+
+<header class="app-header">
+    <div class="header-left">
+        <h1>Live Tracker</h1>
+    </div>
+    <div class="header-center">
+        <div class="clock-alarm-area" id="clockAlarmArea">
+            <div class="live-info">
+                <span class="live-time" id="liveClock">--:--:--</span>
+                <span class="live-date" id="liveDate">—</span>
+            </div>
+            <div class="alarm-box" title="Daily alarms">
+                <input type="time" id="alarmTime" aria-label="New alarm time">
+                <button type="button" id="alarmToggle">Add alarm</button>
+                <div class="alarm-list" id="alarmList" aria-label="Saved alarms"></div>
+            </div>
+        </div>
+    </div>
+    <div class="header-right">
+        <nav class="tabs" id="tabs" style="display:none;" aria-label="Views">
+            <button class="tab-btn active" data-tab="dashboard">Dashboard</button>
+            <button class="tab-btn" data-tab="project">Project</button>
+            <button class="tab-btn" data-tab="report">Report</button>
+            <button class="tab-btn admin-only" data-tab="settings">Settings</button>
+        </nav>
+        <div class="session-box" id="sessionBox" hidden>
+            <span><strong id="sessionUser"></strong> <span class="project-badge" id="sessionScope"></span></span>
+            <button type="button" class="signout-icon" id="signOutBtn" aria-label="Sign out" title="Sign out">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 17l5-5-5-5"/><path d="M15 12H3"/><path d="M12 3h5a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-5"/></svg>
+            </button>
+        </div>
+        <div class="theme-switch-wrap">
+            <button type="button" class="theme-toggle" id="themeToggle" role="switch" aria-checked="false" aria-label="Day theme" title="Switch between day and night themes">
+                <span class="theme-symbol sun" aria-hidden="true">☀</span><span class="theme-symbol moon" aria-hidden="true">☾</span><span class="theme-knob" aria-hidden="true"></span>
+            </button>
+            <span class="theme-label" id="themeLabel">DAY</span>
+        </div>
+    </div>
+</header>
+<p id="status" class="loading">Connecting to Google Sheet...</p>
+
+<div class="tab-panel" id="tab-raw" hidden>
+    <div id="controls" style="display:none;">
+        <input id="search" placeholder="Search any field...">
+        <select id="eventFilter"><option value="">All Events</option></select>
+        <select id="deviceFilter"><option value="">All Devices</option></select>
+        <button id="reloadBtn">Reload Data</button>
+    </div>
+    <div class="stats" id="stats" style="display:none;"></div>
+    <h2>Raw Entries</h2>
+    <div id="tableWrap" style="display:none; max-height:55vh; overflow:auto; border:1px solid #ccc; border-radius:6px;">
+        <table id="dataTable"><thead></thead><tbody></tbody></table>
+    </div>
+</div>
+
+<div class="tab-panel active" id="tab-dashboard">
+    <div class="dashboard-toolbar">
+        <div id="summaryControls" class="controls" style="display:none;">
+            <label for="dateSelect">Date</label>
+            <select id="dateSelect"></select>
+            <label for="dashboardProjectSelect">Project</label>
+            <select id="dashboardProjectSelect" aria-label="Filter dashboard by project"></select>
+        </div>
+    </div>
+    <span id="areaStatus" role="status"></span>
+
+    <section id="vacancyAlerts" hidden aria-label="Vacancy notifications and warnings">
+        <h3>Vacancy alerts <span class="badge" id="vacAlertCount"></span></h3>
+        <ul id="vacAlertList"></ul>
+    </section>
+
+    <div id="summaryWrap" style="display:none;">
+        <table id="summaryTable">
+            <thead>
+                <tr>
+                    <th class="shrink">Employee</th>
+                    <th class="shrink">Arrive</th>
+                    <th class="shrink">Leave</th>
+                    <th class="shrink">Last Known</th>
+                    <th class="expand">Site (Map)</th>
+                </tr>
+            </thead>
+            <tbody></tbody>
+        </table>
+    </div>
+
+    <footer class="dashboard-footer">
+        <p id="newLocationStatus" role="status" aria-live="polite"></p>
+        <p class="refresh-note">
+            <span class="refresh-dot" id="refreshDot"></span>
+            <span id="refreshText">Auto-refresh every 30s</span>
+        </p>
+    </footer>
+</div>
+
+<div class="tab-panel" id="tab-project">
+    <h2 style="margin-top:0;border-top:none;">Project settings</h2>
+    <div class="controls scope-bar">
+        <label id="vacProjectLabel">Project <select id="vacProject"></select></label>
+        <span class="project-badge" id="vacProjectName"></span>
+    </div>
+
+    <div class="settings-section" id="sec-project-devices">
+        <div class="section-head">
+            <h3 style="margin:0;"><button class="section-toggle" data-target="sec-project-devices" aria-expanded="true">▾</button> Devices</h3>
+            <input class="section-search" id="searchProjectDevices" placeholder="Search devices…" aria-label="Search devices">
+        </div>
+        <div class="section-body" id="sec-project-devices-body">
+            <p class="reorder-hint">Drag ⠿ to reorder · type a name in the box.</p>
+            <div id="projectDeviceWrap">
+                <table id="projectDeviceTable">
+                    <thead>
+                        <tr>
+                            <th style="width:36px;"></th>
+                            <th style="min-width:140px;">Employee</th>
+                            <th style="min-width:170px;">Assigned name</th>
+                        </tr>
+                    </thead>
+                    <tbody></tbody>
+                </table>
+            </div>
+            <p class="mapping-note">Names and the order set here apply to the Dashboard; only this project’s devices are listed.</p>
+        </div>
+    </div>
+
+    <div class="settings-section" id="sec-areas">
+        <div class="section-head">
+            <h3 style="margin:0;"><button class="section-toggle" data-target="sec-areas" aria-expanded="true">▾</button> Saved map points</h3>
+            <input class="section-search" id="searchAreas" placeholder="Search points…" aria-label="Search saved map points">
+        </div>
+        <div class="section-body" id="sec-areas-body">
+            <ul id="areaList" aria-label="Saved radius areas"></ul>
+            <p class="mapping-note" id="areaListNote"></p>
+        </div>
+    </div>
+
+    <div class="settings-section" id="sec-vac">
+        <div class="section-head">
+            <h3 style="margin:0;"><button class="section-toggle" data-target="sec-vac" aria-expanded="true">▾</button> Vacancies &amp; allowed credit</h3>
+            <input class="section-search" id="searchVac" placeholder="Search employees…" aria-label="Search vacancies">
+        </div>
+        <div class="section-body" id="sec-vac-body">
+            <div class="controls">
+                <label>Year <select id="vacYear"></select></label>
+                <span id="vacStatus" role="status"></span>
+            </div>
+            <p class="mapping-note" id="vacHint" hidden></p>
+            <div id="creditWrap"><table id="creditTable"><thead></thead><tbody></tbody></table></div>
+            <p class="mapping-note">Type the number of days each employee is allowed per vacancy type for the selected year. A blank or <strong>0</strong> cell means the type is not allowed.</p>
+            <h4>Vacancy register</h4>
+            <form class="controls" id="vacForm">
+                <label>Employee <select id="vacKey" required></select></label>
+                <label>Type <select id="vacType" required></select></label>
+                <label>From <input id="vacFrom" type="date" required></label>
+                <label id="vacToLabel">To <select id="vacToMode" class="vac-to-mode" hidden aria-label="End date mode"><option value="date">Specific date</option><option value="infinity">∞ No end date</option></select><input id="vacTo" type="date" title="Choose an end date"></label>
+                <label>Note <input id="vacNote" maxlength="80" placeholder="optional"></label>
+                <button type="submit">Add vacancy</button>
+            </form>
+            <div id="vacWrap">
+                <table id="vacTable">
+                    <thead>
+                        <tr>
+                            <th>Employee</th><th>Type</th><th>From</th><th>To</th>
+                            <th style="width:70px;">Days</th><th>Note</th><th style="width:80px;"></th>
+                        </tr>
+                    </thead>
+                    <tbody></tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="tab-panel" id="tab-report">
+    <h2 style="margin-top:0;border-top:none;">Attendance reports</h2>
+    <section class="settings-section">
+        <h3>1. Full team attendance</h3>
+        <form class="controls" id="teamReportForm">
+            <label class="admin-only">Project <select id="teamReportProject"></select></label>
+            <label>From <input type="date" id="teamReportFrom" required></label>
+            <label>To <input type="date" id="teamReportTo" required></label>
+            <button type="submit">Generate team report</button>
+        </form>
+        <div id="teamReportResult"></div>
+    </section>
+    <section class="settings-section">
+        <h3>2. Individual employee attendance</h3>
+        <form class="controls" id="employeeReportForm">
+            <label class="admin-only">Project <select id="employeeReportProject"></select></label>
+            <label>Employee <select id="employeeReportKey" required></select></label>
+            <label>From <input type="date" id="employeeReportFrom" required></label>
+            <label>To <input type="date" id="employeeReportTo" required></label>
+            <button type="submit">Generate employee report</button>
+        </form>
+        <div id="employeeReportResult"></div>
+    </section>
+</div>
+
+<div class="tab-panel" id="tab-settings">
+    <h2 style="margin-top:0;border-top:none;">Settings</h2>
+
+    <div class="settings-section" id="sec-global">
+        <div class="section-head">
+            <h3 style="margin:0;"><button class="section-toggle" data-target="sec-global" aria-expanded="true">▾</button> Global</h3>
+        </div>
+        <div class="section-body" id="sec-global-body">
+            <div class="controls">
+                <label class="toggle-label">
+                    <input type="checkbox" id="showAllDevices" checked>
+                    Show employees with no time on the selected date (Dashboard)
+                </label>
+                <button id="resetOrderBtn" title="Clears the saved custom order">Reset order</button>
+                <button id="clearNamesBtn" title="Removes all saved device names">Clear all names</button>
+            </div>
+        </div>
+    </div>
+
+    <div class="settings-section admin-only" id="sec-projects">
+        <div class="section-head">
+            <h3 style="margin:0;"><button class="section-toggle" data-target="sec-projects" aria-expanded="true">▾</button> Projects &amp; PM accounts</h3>
+            <input class="section-search" id="searchProjects" placeholder="Search projects / users…" aria-label="Search projects and users">
+        </div>
+        <div class="section-body" id="sec-projects-body">
+            <div class="manage-grid">
+                <div class="manage-block">
+                    <h4>Projects</h4>
+                    <ul class="manage-list" id="projectList"></ul>
+                    <form class="controls" id="projectForm">
+                        <input id="newProjectName" required maxlength="60" placeholder="New project name">
+                        <button type="submit">Add project</button>
+                    </form>
+                </div>
+                <div class="manage-block">
+                    <h4>PM accounts</h4>
+                    <ul class="manage-list" id="userList"></ul>
+                    <form class="controls" id="userForm">
+                        <input id="newUserName" required maxlength="40" placeholder="PM username">
+                        <input id="newUserPass" type="password" required maxlength="80" placeholder="Password">
+                        <select id="newUserProject" required></select>
+                        <button type="submit">Add PM</button>
+                    </form>
+                    <p id="accountStatus" role="status"></p>
+                </div>
+            </div>
+            <p class="mapping-note">Assign each device name to a project in the Devices table below — a PM signs in and sees only the names in their own project. Passwords are kept as SHA-256 hashes in this browser, never in plain text.</p>
+        </div>
+    </div>
+
+    <div class="settings-section" id="sec-settings-devices">
+        <div class="section-head">
+            <h3 style="margin:0;"><button class="section-toggle" data-target="sec-settings-devices" aria-expanded="true">▾</button> Devices</h3>
+            <input class="section-search" id="searchSettingsDevices" placeholder="Search devices…" aria-label="Search devices">
+        </div>
+        <div class="section-body" id="sec-settings-devices-body">
+            <p class="reorder-hint">Drag ⠿ to reorder · click 👁 to show/hide on Dashboard · type a name in the box.</p>
+            <div id="settingsWrap">
+                <table id="settingsTable">
+                    <thead>
+                        <tr>
+                            <th style="width:36px;"></th>
+                            <th style="width:36px;" title="Show / hide on Dashboard">👁</th>
+                            <th style="min-width:140px;">Employee</th>
+                            <th style="min-width:180px;">Assigned name</th>
+                            <th style="min-width:150px;">Project</th>
+                            <th>Raw Device ID</th>
+                        </tr>
+                    </thead>
+                    <tbody></tbody>
+                </table>
+            </div>
+            <p class="mapping-note">Names, order, visibility, and project assignment live in this browser and, when connected, in the Settings tab of the Google Sheet.</p>
+        </div>
+    </div>
+</div>
+
+<div class="point-collector" id="pointCollector" role="dialog" aria-label="Add map point">
+    <button type="button" class="pc-close" id="pcClose" aria-label="Close">&times;</button>
+    <h4>Add map point</h4>
+    <label>Point name <input id="pcName" required maxlength="80" placeholder="Main office"></label>
+    <label>Radius (m) <input id="pcRadius" type="number" min="1" max="1000000" step="1" value="100" required></label>
+    <label class="admin-only" id="pcProjectLabel">Project <select id="pcProject"></select></label>
+    <div class="pc-actions">
+        <button type="button" class="pc-cancel" id="pcCancel">Cancel</button>
+        <button type="button" class="pc-save" id="pcSave">Save point</button>
+    </div>
+    <p id="pcStatus" style="font-size:.72rem;color:#526079;margin:6px 0 0;"></p>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+        integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="
+        crossorigin=""></script>
+
+<script>
+// ============================================================
+// CONFIGURATION
+// ============================================================
+const SHEET_ID = "1kU1mcr237FoOMVvONYlHlpTXZzOKRQdtnesik_hvw2A";
+const GID = "245138740";
+const NAMES_KEY = "deviceNamesByNID_v1";
+const ORDER_KEY = "deviceOrderByKey_v1";
+const HIDDEN_KEY = "deviceHiddenByKey_v1";
+const SHOW_ALL_KEY = "showAllDevices_v1";
+const REFRESH_MS = 30000;
+const FLASH_MS = 20000;
+const AREAS_KEY = 'namedMapAreas_v1';
+const PROJECTS_KEY = 'projects_v1';
+const USERS_KEY = 'pmUsers_v1';
+const DEVICE_PROJECT_KEY = 'deviceProjectByNID_v1';
+const VACANCY_KEY = 'projectVacancies_v1';
+const SESSION_KEY = 'dashboardSession_v1';
+const SETTINGS_GID = '699119048';
+const SETTINGS_UPDATED_AT_KEY = 'settingsUpdatedAt_v1';
+const SYNC_SECRET = 'dashboard-sync-2026-11';
+const ALARM_KEY = 'dailyAlarm_v1';
+const SECTION_STATE_KEY = 'sectionState_v1';
+const THEME_KEY = 'dashboardTheme_v1';
+
+const SETTINGS_SYNC_URL = "https://script.google.com/macros/s/AKfycbwOaDfZdwuHjIJsbsqlWmD-KNnYf0xcRciKiNo6rLctS1ckup81lbcaMd8dkls65CJD/exec";
+const ADMIN_USER = "Ahmed Zekri";
+const ADMIN_HASH = "40086770d9cbe77a23e32aabe935c3054d6542634d2992ed562e401ec0837cb6";
+
+const PATH_COLORS = ['#e6194b','#3cb44b','#4363d8','#f58231','#911eb4','#46f0f0','#f032e6','#bcf60c','#fabebe','#008080','#e6beff','#9a6324','#800000','#808000','#000075','#a9a9a9','#ff6b6b','#4dabf7','#38d9a9','#ffa94d'];
+const VACANCY_TYPES = [
+    { id: 'arida', ar: 'عارضة', en: 'Casual / emergency day off' },
+    { id: 'annual', ar: 'أعتيادي', en: 'Annual (regular) leave' },
+    { id: 'weekly', ar: 'راحة أسبوعية', en: 'Weekly rest day' },
+    { id: 'official', ar: 'إجازة رسمية', en: 'Official holiday' },
+    { id: 'seasonal', ar: 'إجازة موسمية', en: 'Seasonal leave' },
+    { id: 'comp', ar: 'راحة مكافئة', en: 'Compensatory rest' },
+    { id: 'standby', ar: 'راحة لعدم الحاجة', en: 'Stand-down (no work needed)' },
+    { id: 'sick', ar: 'مرضي', en: 'Sick leave' },
+    { id: 'secondment', ar: 'إعارة لمشروع آخر', en: 'Seconded to another project' },
+    { id: 'outside', ar: 'خارج ذمة العمل', en: 'Outside the scope of work' }
+];
+const MAX_VACANCY_ALERTS = 25;
+const DISMISSED_VACANCY_ALERTS_KEY = 'dismissedVacancyAlerts_v1';
+
+function vacancyType(id) { return VACANCY_TYPES.find(t => t.id === id) || null; }
+
+let rows = [], headers = [], deviceToNid = {}, nidToDevices = {};
+let names = loadNames(), order = loadOrder(), hidden = loadHidden();
+let showAllDevices = localStorage.getItem(SHOW_ALL_KEY) !== "0";
+let lastDataSignature = "";
+let currentSummary = [];
+let selectedMapKey = null;
+let projects = loadProjects(), pmUsers = loadUsers(), deviceProject = loadDeviceProject();
+let vacancies = loadVacancies(), session = loadSession(), dataStarted = false;
+const settingsSyncUrl = SETTINGS_SYNC_URL;
+let lastSheetUpdatedAt = 0, settingsBootSynced = false, settingsSaveTimer = null;
+let applyingRemoteSettings = false, settingsSheetEmptyAtBoot = null, settingsInitialPushDone = false;
+let resolveSettingsReady;
+const settingsReadyPromise = new Promise(resolve => { resolveSettingsReady = resolve; });
+let pendingVacancyUpload = false;
+let map = null, mapLayerGroup = null, pathLayersByKey = {}, deviceColorByKey = {}, colorIndex = 0;
+let selectedMapType = 'Street', areaLayerGroup = null, areaMarkers = new Map();
+let selectedDashboardProject = '*';
+let darkMapLayer = null, lightStreetLayer = null, activeMapLayer = null;
+let namedAreas = loadAreas(), pendingArea = null;
+const recentLocations = new Map();
+let pendingPointLatLng = null;
+let alarms = (() => {
+    try {
+        const saved = JSON.parse(localStorage.getItem(ALARM_KEY) || '[]');
+        if (Array.isArray(saved)) return [...new Set(saved.filter(x => /^([01]\d|2[0-3]):[0-5]\d$/.test(x)))];
+        return typeof saved === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(saved) ? [saved] : [];
+    } catch { return []; }
+})();
+let firedAlarmsToday = new Set();
+let ringingUntil = 0;
+let sectionState = loadSectionState();
+
+// ============================================================
+// SECTION STATE
+// ============================================================
+function loadSectionState() {
+    try { return JSON.parse(localStorage.getItem(SECTION_STATE_KEY) || '{}'); }
+    catch { return {}; }
+}
+function saveSectionState() {
+    try { localStorage.setItem(SECTION_STATE_KEY, JSON.stringify(sectionState)); } catch {}
+}
+function applySectionState() {
+    document.querySelectorAll('.section-toggle').forEach(btn => {
+        const target = btn.dataset.target;
+        const open = sectionState[target] !== false;
+        btn.textContent = open ? '▾' : '▸';
+        btn.setAttribute('aria-expanded', String(open));
+        const body = document.getElementById(target + '-body');
+        if (body) body.hidden = !open;
+    });
+}
+function initSectionToggles() {
+    document.querySelectorAll('.section-toggle').forEach(btn => {
+        btn.addEventListener('click', () => {
+            const t = btn.dataset.target;
+            sectionState[t] = sectionState[t] === false ? true : false;
+            saveSectionState();
+            applySectionState();
+        });
+    });
+    applySectionState();
+}
+
+// ============================================================
+// THEME
+// ============================================================
+function applyTheme(theme) {
+    const dark = theme === 'night';
+    document.body.classList.toggle('dark-theme', dark);
+    const btn = document.getElementById('themeToggle');
+    if (btn) { btn.setAttribute('aria-checked', String(dark)); btn.setAttribute('aria-label', dark ? 'Night theme' : 'Day theme'); }
+    const themeLabel = document.getElementById('themeLabel');
+    if (themeLabel) themeLabel.textContent = dark ? 'NIGHT' : 'DAY';
+    try { localStorage.setItem(THEME_KEY, dark ? 'night' : 'day'); } catch {}
+    if (map && lightStreetLayer && darkMapLayer && selectedMapType === 'Street') {
+        const next = dark ? darkMapLayer : lightStreetLayer;
+        if (activeMapLayer !== next) { if (activeMapLayer && map.hasLayer(activeMapLayer)) map.removeLayer(activeMapLayer); next.addTo(map); activeMapLayer = next; }
+    }
+}
+function initTheme() {
+    applyTheme(localStorage.getItem(THEME_KEY) || 'day');
+    document.getElementById('themeToggle').addEventListener('click', () => applyTheme(document.body.classList.contains('dark-theme') ? 'day' : 'night'));
+}
+
+// LIVE CLOCK / DATE / CITY / ALARM
+// ============================================================
+function updateClock() {
+    const now = new Date();
+    const clockEl = document.getElementById('liveClock');
+    const dateEl = document.getElementById('liveDate');
+    if (clockEl) {
+        let h = now.getHours();
+        const suffix = h >= 12 ? 'PM' : 'AM';
+        let h12 = h % 12; if (h12 === 0) h12 = 12;
+        clockEl.textContent = `${String(h12).padStart(2,'0')}:${String(now.getMinutes()).padStart(2,'0')}:${String(now.getSeconds()).padStart(2,'0')} ${suffix}`;
+    }
+    if (dateEl) dateEl.textContent = now.toLocaleDateString(undefined, { weekday:'short', year:'numeric', month:'short', day:'numeric' });
+    checkAlarm(now);
+}
+function startClock() { updateClock(); setInterval(updateClock, 1000); }
+function saveAlarms() { try { localStorage.setItem(ALARM_KEY, JSON.stringify(alarms)); } catch {} }
+function renderAlarms() {
+    const list = document.getElementById('alarmList');
+    if (!list) return;
+    list.replaceChildren();
+    alarms.forEach(time => {
+        const item = document.createElement('span'); item.className = 'alarm-item';
+        const label = document.createElement('span'); label.textContent = time;
+        const remove = document.createElement('button'); remove.type = 'button'; remove.className = 'alarm-remove';
+        remove.textContent = '×'; remove.title = `Remove ${time} alarm`; remove.setAttribute('aria-label', `Remove ${time} alarm`);
+        remove.addEventListener('click', () => { alarms = alarms.filter(t => t !== time); saveAlarms(); renderAlarms(); });
+        item.append(label, remove); list.append(item);
+    });
+}
+function checkAlarm(now) {
+    const day = `${now.getFullYear()}-${now.getMonth()}-${now.getDate()}`;
+    if (firedAlarmsToday.day !== day) { firedAlarmsToday = new Set(); firedAlarmsToday.day = day; }
+    const current = `${String(now.getHours()).padStart(2,'0')}:${String(now.getMinutes()).padStart(2,'0')}`;
+    if (alarms.includes(current) && !firedAlarmsToday.has(current)) {
+        firedAlarmsToday.add(current); ringingUntil = Date.now() + 15000;
+        try {
+            const ctx = new (window.AudioContext || window.webkitAudioContext)();
+            const o = ctx.createOscillator(); const g = ctx.createGain();
+            o.type = 'sine'; o.frequency.value = 880; g.gain.value = 0.15;
+            o.connect(g); g.connect(ctx.destination); o.start(); o.stop(ctx.currentTime + 0.6);
+        } catch {}
+    }
+    document.getElementById('clockAlarmArea')?.classList.toggle('ringing', Date.now() < ringingUntil);
+}
+function initAlarm() {
+    renderAlarms();
+    document.getElementById('alarmToggle').addEventListener('click', () => {
+        const inp = document.getElementById('alarmTime');
+        if (!inp.value) { alert('Pick a time first.'); return; }
+        if (alarms.includes(inp.value)) { alert('That alarm is already set.'); return; }
+        alarms.push(inp.value); alarms.sort(); saveAlarms(); renderAlarms(); inp.value = '';
+    });
+}
+
+// ============================================================
+// TIME FORMATTING
+// ============================================================
+function formatTime(raw) {
+    if (raw === null || raw === undefined || raw === "") return "";
+    if (raw instanceof Date && !isNaN(raw)) return dateToHMS(raw);
+    const s = String(raw).trim();
+    const m = s.match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?(?:\.\d+)?\s*(AM|PM)?$/i);
+    if (!m) return escapeHtml(s);
+    let h = parseInt(m[1], 10); const min = parseInt(m[2], 10); const sec = m[3] ? parseInt(m[3], 10) : 0;
+    const ampm = m[4] ? m[4].toUpperCase() : null;
+    if (ampm === 'PM' && h < 12) h += 12;
+    if (ampm === 'AM' && h === 12) h = 0;
+    if (h > 23 || min > 59 || sec > 59) return escapeHtml(s);
+    const suffix = h >= 12 ? 'PM' : 'AM';
+    let h12 = h % 12; if (h12 === 0) h12 = 12;
+    return `${String(h12).padStart(2, '0')}:${String(min).padStart(2, '0')}:${String(sec).padStart(2, '0')} ${suffix}`;
+}
+function dateToHMS(d) {
+    let h = d.getHours(); const suffix = h >= 12 ? 'PM' : 'AM';
+    let h12 = h % 12; if (h12 === 0) h12 = 12;
+    return `${String(h12).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}:${String(d.getSeconds()).padStart(2, '0')} ${suffix}`;
+}
+function formatTimeHM(raw) { return formatTime(raw).replace(/^(\d{1,2}:\d{2}):\d{2}(\s(?:AM|PM))$/i, '$1$2'); }
+function parseTimeToSeconds(t) {
+    if (!t) return Infinity;
+    const s = String(t).trim();
+    const m = s.match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?(?:\.\d+)?\s*(AM|PM)?$/i);
+    if (!m) return Infinity;
+    let h = parseInt(m[1], 10); const min = parseInt(m[2], 10); const sec = m[3] ? parseInt(m[3], 10) : 0;
+    const ampm = m[4] ? m[4].toUpperCase() : null;
+    if (ampm === 'PM' && h < 12) h += 12;
+    if (ampm === 'AM' && h === 12) h = 0;
+    return h * 3600 + min * 60 + sec;
+}
+
+// ============================================================
+// COORDINATE PARSING
+// ============================================================
+function parseCoords(raw) {
+    if (!raw) return null;
+    let s = String(raw).trim(); if (!s) return null;
+    s = s.replace(/^[\[\(]+/, "").replace(/[\]\)]+$/, "").trim();
+    let parts = s.split(/[,;]/).map(x => x.trim());
+    if (parts.length < 2) parts = s.split(/\s+/).map(x => x.trim());
+    if (parts.length < 2) return null;
+    const lat = Number(parts[0]), lng = Number(parts[1]);
+    if (!isFinite(lat) || !isFinite(lng)) return null;
+    if (lat < -90 || lat > 90 || lng < -180 || lng > 180) return null;
+    return { lat, lng };
+}
+
+// ============================================================
+// STORAGE
+// ============================================================
+function loadNames() { try { return JSON.parse(localStorage.getItem(NAMES_KEY) || "{}"); } catch { return {}; } }
+function saveNames() { try { localStorage.setItem(NAMES_KEY, JSON.stringify(names)); } catch (e) { console.warn(e); } queueSettingsPush(); }
+function loadOrder() { try { const a = JSON.parse(localStorage.getItem(ORDER_KEY) || "[]"); return Array.isArray(a) ? a : []; } catch { return []; } }
+function saveOrder() { try { localStorage.setItem(ORDER_KEY, JSON.stringify(order)); } catch (e) { console.warn(e); } queueSettingsPush(); }
+function loadHidden() { try { const a = JSON.parse(localStorage.getItem(HIDDEN_KEY) || "[]"); return new Set(Array.isArray(a) ? a : []); } catch { return new Set(); } }
+function saveHidden() { try { localStorage.setItem(HIDDEN_KEY, JSON.stringify([...hidden])); } catch (e) { console.warn(e); } queueSettingsPush(); }
+function setShowAll(v) { showAllDevices = v; try { localStorage.setItem(SHOW_ALL_KEY, v ? "1" : "0"); } catch {} queueSettingsPush(); }
+
+function isValidArea(a) {
+    return a && typeof a.name === 'string' && a.name.trim()
+        && Number.isFinite(a.lat) && Math.abs(a.lat) <= 90
+        && Number.isFinite(a.lng) && Math.abs(a.lng) <= 180
+        && Number.isFinite(a.radius) && a.radius >= 1 && a.radius <= 1000000;
+}
+function loadAreas() { try { const s = JSON.parse(localStorage.getItem(AREAS_KEY) || '[]'); return Array.isArray(s) ? s.filter(isValidArea) : []; } catch { return []; } }
+function saveAreas() {
+    try { localStorage.setItem(AREAS_KEY, JSON.stringify(namedAreas)); queueSettingsPush(); return true; }
+    catch { const el = document.getElementById('areaStatus'); if (el) el.textContent = 'This browser could not save the areas.'; return false; }
+}
+function setAreaPlacement(area) {
+    pendingArea = area;
+    if (map) { map.closePopup(); map.getContainer().classList.toggle('placing-area', !!area); }
+    const el = document.getElementById('areaStatus');
+    if (el) el.textContent = area ? `Click the map to place "${area.name}" with a ${area.radius.toLocaleString()} m radius.` : '';
+}
+function placeArea(latlng) {
+    namedAreas.push({ ...pendingArea, lat: latlng.lat, lng: latlng.wrap().lng });
+    setAreaPlacement(null);
+    const saved = saveAreas(); renderAreas();
+    if (saved) { const el = document.getElementById('areaStatus'); if (el) el.textContent = 'Point and radius saved in this browser.'; }
+}
+function visibleAreas() {
+    if (!session || session.role === 'admin') return namedAreas;
+    const pid = session.projectId || "";
+    return namedAreas.filter(a => !a.projectId || a.projectId === pid);
+}
+function devicesInsideArea(area) {
+    const date = document.getElementById('dateSelect')?.value;
+    if (!date || !area) return [];
+    const center = L.latLng(area.lat, area.lng);
+    return currentSummary.map(s => {
+        const path = getPathForDeviceOnDate(s.key, date);
+        const latest = path[path.length - 1];
+        if (!latest || center.distanceTo(L.latLng(latest.lat, latest.lng)) > area.radius) return null;
+        return { key: s.key, name: names[s.key] || s.key, time: formatTimeHM(latest.time) };
+    }).filter(Boolean).sort((a, b) => a.name.localeCompare(b.name));
+}
+function areaPopupHtml(area) {
+    const date = document.getElementById('dateSelect')?.value || '—';
+    const devices = devicesInsideArea(area);
+    const heading = `<div class="area-popup-title"><span class="area-popup-name">${escapeHtml(area.name)}<span class="area-count-badge">${devices.length}</span></span>
+        <small>${area.radius.toLocaleString()} m radius · ${escapeHtml(date)} · latest location</small></div>`;
+    if (!devices.length) return `${heading}<p class="area-popup-empty">No visible devices are inside this radius.</p>`;
+    return `${heading}<strong>${devices.length} device(s)</strong><ul class="area-device-list">` +
+        devices.map(d => `<li>${escapeHtml(d.name)}<time>${escapeHtml(d.time)}</time></li>`).join('') + '</ul>';
+}
+function renderAreas() {
+    areaMarkers = new Map();
+    if (areaLayerGroup) {
+        areaLayerGroup.clearLayers();
+        visibleAreas().forEach(area => {
+            const deviceCount = devicesInsideArea(area).length;
+            const center = [area.lat, area.lng];
+            L.circle(center, { radius: area.radius, color: '#7846ad', fillColor: '#9467bd', fillOpacity: .12, weight: 2, interactive: false }).addTo(areaLayerGroup);
+            const marker = L.marker(center, {
+                icon: L.divIcon({ className: 'area-center', iconSize: [12, 12], iconAnchor: [6, 6] }),
+                title: `${area.name} — ${deviceCount} device(s)`, keyboard: true, bubblingMouseEvents: false
+            }).addTo(areaLayerGroup);
+            areaMarkers.set(area, marker);
+            marker.bindPopup(() => areaPopupHtml(area), { minWidth: 220, maxWidth: 340, className: 'area-popup' });
+            const label = document.createElement('span');
+            label.className = 'area-map-label'; label.setAttribute('role', 'button'); label.tabIndex = 0;
+            const name = document.createElement('span'); name.textContent = area.name;
+            const count = document.createElement('span'); count.className = 'area-count-badge'; count.textContent = deviceCount;
+            label.append(name, count);
+            const openPopup = e => { if (e) L.DomEvent.stopPropagation(e); marker.openPopup(); };
+            label.addEventListener('click', openPopup);
+            label.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openPopup(e); } });
+            marker.bindTooltip(label, { permanent: true, direction: 'top', offset: [0, -8], interactive: true });
+        });
+    }
+    const list = document.getElementById('areaList');
+    if (!list) return;
+    const isAdmin = !!session && session.role === 'admin';
+    const ownProject = isAdmin ? null : (session ? session.projectId || "" : null);
+    const q = (document.getElementById('searchAreas')?.value || "").toLowerCase();
+    const areas = visibleAreas().filter(a => !q || a.name.toLowerCase().includes(q));
+    list.replaceChildren();
+    if (!areas.length) { const empty = document.createElement('li'); empty.textContent = q ? 'No matching points.' : 'No saved points yet.'; list.append(empty); }
+    areas.forEach(area => {
+        const item = document.createElement('li');
+        const show = document.createElement('button');
+        show.type = 'button'; show.className = 'area-show';
+        const name = document.createElement('span'); name.textContent = `${area.name} (${area.radius.toLocaleString()} m)`;
+        const count = document.createElement('span'); count.className = 'area-count-badge'; count.textContent = devicesInsideArea(area).length;
+        show.append(name, count);
+        show.addEventListener('click', () => {
+            document.querySelector('[data-tab="dashboard"]').click();
+            if (map) map.fitBounds(L.latLng(area.lat, area.lng).toBounds(area.radius * 2).pad(.15), { maxZoom: 16, animate: false });
+            const marker = areaMarkers.get(area); if (marker) marker.openPopup();
+        });
+        item.append(show);
+        if (isAdmin) {
+            const projSel = document.createElement('select');
+            fillProjectSelect(projSel, area.projectId || '', true);
+            projSel.addEventListener('change', () => { area.projectId = projSel.value || ''; saveAreas(); renderAreas(); renderSummary(); });
+            item.append(projSel);
+        }
+        const mine = isAdmin || (area.projectId && area.projectId === ownProject);
+        if (mine) {
+            const remove = document.createElement('button');
+            remove.type = 'button'; remove.textContent = 'Remove';
+            remove.addEventListener('click', () => {
+                const at = namedAreas.indexOf(area); if (at >= 0) namedAreas.splice(at, 1);
+                const saved = saveAreas(); renderAreas(); renderSummary();
+                if (saved) { const el = document.getElementById('areaStatus'); if (el) el.textContent = 'Area removed.'; }
+            });
+            item.append(remove);
+        } else {
+            const shared = document.createElement('span'); shared.className = 'badge'; shared.textContent = 'shared · read only'; item.append(shared);
+        }
+        list.append(item);
+    });
+    const note = document.getElementById('areaListNote');
+    if (note) note.textContent = isAdmin
+        ? 'Admin sees every point and can move one between projects. A point left Unassigned is shared with every PM.'
+        : 'Points you place on the Dashboard are saved to your project automatically. Unassigned points are shared and cannot be removed here.';
+}
+
+// ============================================================
+// ACCESS CONTROL
+// ============================================================
+function loadProjects() { try { const a = JSON.parse(localStorage.getItem(PROJECTS_KEY) || "[]"); return Array.isArray(a) ? a.filter(p => p && typeof p.name === "string" && p.name.trim()) : []; } catch { return []; } }
+function saveProjects() { try { localStorage.setItem(PROJECTS_KEY, JSON.stringify(projects)); } catch (e) { console.warn(e); } queueSettingsPush(); }
+function loadUsers() { try { const a = JSON.parse(localStorage.getItem(USERS_KEY) || "[]"); return Array.isArray(a) ? a.filter(u => u && u.username && typeof u.hash === "string") : []; } catch { return []; } }
+function saveUsers() { try { localStorage.setItem(USERS_KEY, JSON.stringify(pmUsers)); } catch (e) { console.warn(e); } queueSettingsPush(); }
+function loadDeviceProject() { try { const o = JSON.parse(localStorage.getItem(DEVICE_PROJECT_KEY) || "{}"); return o && typeof o === "object" ? o : {}; } catch { return {}; } }
+function saveDeviceProject() { try { localStorage.setItem(DEVICE_PROJECT_KEY, JSON.stringify(deviceProject)); } catch (e) { console.warn(e); } queueSettingsPush(); }
+
+// ============================================================
+// VACANCIES
+// ============================================================
+const OPEN_ENDED_TYPE = 'outside';
+const INFINITY_DATE = '9999-12-31';
+function isOpenEnded(e) { return !!e && e.toDate === INFINITY_DATE; }
+function vacancyEnd(e) { return isOpenEnded(e) ? INFINITY_DATE : (e.toDate || e.date); }
+function normalizeVacancyEntry(e) {
+    const toDate = e.toDate === INFINITY_DATE ? INFINITY_DATE : (e.toDate || (e.typeId === OPEN_ENDED_TYPE ? INFINITY_DATE : ""));
+    return { ...e, toDate };
+}
+function vacancySpan(e) {
+    if (!e) return "";
+    if (isOpenEnded(e)) return `${e.date} → ∞`;
+    return e.toDate && e.toDate !== e.date ? `${e.date} → ${e.toDate}` : e.date;
+}
+function isValidVacancyEntry(e) {
+    if (!e || typeof e.id !== "string" || typeof e.key !== "string") return false;
+    if (!vacancyType(e.typeId)) return false;
+    return /^\d{4}-\d{2}-\d{2}$/.test(String(e.date || ""));
+}
+function loadVacancies() {
+    try {
+        const v = JSON.parse(localStorage.getItem(VACANCY_KEY) || "null");
+        return { credits: v && v.credits && typeof v.credits === "object" ? v.credits : {},
+                 entries: v && Array.isArray(v.entries) ? v.entries.filter(isValidVacancyEntry).map(normalizeVacancyEntry) : [] };
+    } catch { return { credits: {}, entries: [] }; }
+}
+function vacanciesHaveData(value) {
+    return !!value && ((Array.isArray(value.entries) && value.entries.length > 0)
+        || (value.credits && typeof value.credits === 'object' && Object.keys(value.credits).length > 0));
+}
+function saveVacancies() { try { localStorage.setItem(VACANCY_KEY, JSON.stringify(vacancies)); } catch (e) { console.warn(e); } queueSettingsPush(); }
+function creditFor(year, key, typeId) { const y = vacancies.credits[year]; return (y && y[key] && Number(y[key][typeId])) || 0; }
+function setCredit(year, key, typeId, days) {
+    const v = Math.max(0, Math.min(366, Math.round(Number(days) || 0)));
+    if (!vacancies.credits[year]) vacancies.credits[year] = {};
+    if (!vacancies.credits[year][key]) vacancies.credits[year][key] = {};
+    if (v) vacancies.credits[year][key][typeId] = v; else delete vacancies.credits[year][key][typeId];
+    if (!Object.keys(vacancies.credits[year][key]).length) delete vacancies.credits[year][key];
+    if (!Object.keys(vacancies.credits[year]).length) delete vacancies.credits[year];
+    saveVacancies();
+}
+function entryDays(e) {
+    if (isOpenEnded(e)) return 0;
+    const start = Date.parse(`${e.date}T00:00:00Z`); if (isNaN(start)) return 0;
+    const end = /^\d{4}-\d{2}-\d{2}$/.test(String(e.toDate || "")) ? Date.parse(`${e.toDate}T00:00:00Z`) : start;
+    if (isNaN(end)) return 1;
+    return Math.max(1, Math.round((end - start) / 86400000) + 1);
+}
+function usedDays(key, typeId, year) { return vacancies.entries.reduce((n, e) => (e.key === key && e.typeId === typeId && e.date.slice(0, 4) === year) ? n + entryDays(e) : n, 0); }
+function vacancyOnDate(key, dateISO) { return vacancies.entries.find(e => e.key === key && e.date <= dateISO && vacancyEnd(e) >= dateISO) || null; }
+function vacancyForDeviceKey(key, dateISO) {
+    const direct = vacancyOnDate(key, dateISO); if (direct) return direct;
+    if (!/^\d{14}$/.test(key)) return null;
+    const raw = Object.keys(deviceToNid).find(dev => deviceToNid[dev] === key && vacancyOnDate(dev, dateISO));
+    return raw ? vacancyOnDate(raw, dateISO) : null;
+}
+function vacancyBadgeText(entry) { if (!entry) return ""; const t = vacancyType(entry.typeId); return t ? t.ar : entry.typeId; }
+function vacancyBadgeTitle(entry) { if (!entry) return ""; const t = vacancyType(entry.typeId); return `${t ? t.ar : entry.typeId} · ${vacancySpan(entry)}${entry.note ? ` · ${entry.note}` : ""}`; }
+function vacancyYears() {
+    const set = new Set([todayISO().slice(0, 4)]);
+    Object.keys(vacancies.credits).forEach(y => { if (/^\d{4}$/.test(y)) set.add(y); });
+    vacancies.entries.forEach(e => set.add(e.date.slice(0, 4)));
+    return [...set].sort().reverse();
+}
+function projectDeviceKeys(pid) { if (!pid) return []; return sortedKeys(allDeviceKeys().filter(k => deviceProject[k] === pid)); }
+function vacancyDeviceLabel(key) { const name = names[key] || ""; return name && name !== key ? name : key; }
+function deviceKeysWithDataOn(dateISO) {
+    const set = new Set();
+    scopedRows().forEach(r => { if (normalizeDate(r.Date) === dateISO) set.add(keyForDeviceId((r["Device ID"] || "").trim())); });
+    set.delete(""); return set;
+}
+function loadSession() {
+    try {
+        const s = JSON.parse(sessionStorage.getItem(SESSION_KEY) || "null");
+        if (!s) return null;
+        if (s.role === "admin") return { role: "admin", username: ADMIN_USER, userId: null };
+        const user = pmUsers.find(u => u.id === s.userId);
+        return user ? { role: "pm", username: user.username, userId: user.id, projectId: user.projectId || assignedProjectIds(user)[0] || null, projectIds: assignedProjectIds(user) } : null;
+    } catch { return null; }
+}
+function saveSession() { try { sessionStorage.setItem(SESSION_KEY, session ? JSON.stringify({ role: session.role, userId: session.userId || null }) : "null"); } catch {} }
+
+async function sha256Hex(text) {
+    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+    return [...new Uint8Array(digest)].map(b => b.toString(16).padStart(2, "0")).join("");
+}
+function keyForDeviceId(dev) { return dev ? (deviceToNid[dev] || dev) : ""; }
+function assignedProjectIds(user) {
+    const ids = Array.isArray(user?.projectIds) ? user.projectIds : (user?.projectId ? [user.projectId] : []);
+    return [...new Set(ids.filter(id => projects.some(p => p.id === id)))];
+}
+function allowedKeys() {
+    if (!session || session.role === "admin") return null;
+    const ids = new Set(assignedProjectIds(session));
+    return new Set(Object.keys(deviceProject).filter(k => ids.has(deviceProject[k])));
+}
+function scopedRows() { const ok = allowedKeys(); return ok ? rows.filter(r => ok.has(keyForDeviceId((r["Device ID"] || "").trim()))) : rows; }
+function dashboardRows() {
+    const selected = document.getElementById('dashboardProjectSelect')?.value || '*';
+    const ok = allowedKeys();
+    return rows.filter(r => {
+        const key = keyForDeviceId((r["Device ID"] || "").trim());
+        if (ok && !ok.has(key)) return false;
+        return selected === '*' || deviceProject[key] === selected;
+    });
+}
+function scopedKeys(keys) { const ok = allowedKeys(); return ok ? keys.filter(k => ok.has(k)) : keys; }
+function projectName(id) { const p = projects.find(x => x.id === id); return p ? p.name : ""; }
+function memberCount(id) { return Object.values(deviceProject).filter(v => v === id).length; }
+function accountCount(id) { return pmUsers.filter(u => assignedProjectIds(u).includes(id)).length; }
+function newId() { return Math.random().toString(36).slice(2, 10); }
+function accountMessage(text) { const el = document.getElementById("accountStatus"); if (el) el.textContent = text; }
+
+async function signIn(username, password) {
+    if (username.toLowerCase() === ADMIN_USER.toLowerCase()) {
+        const hash = await sha256Hex(`${ADMIN_USER}|${password}`);
+        return hash === ADMIN_HASH ? { role: "admin", username: ADMIN_USER, userId: null } : null;
+    }
+    const user = pmUsers.find(u => u.username.toLowerCase() === username.toLowerCase());
+    if (!user) return null;
+    const hash = await sha256Hex(`${user.username}|${password}`);
+    return hash === user.hash ? { role: "pm", username: user.username, userId: user.id, projectId: user.projectId || (user.projectIds || [])[0] || null, projectIds: assignedProjectIds(user) } : null;
+}
+function applyRoleUi() {
+    const isAdmin = !!session && session.role === "admin";
+    document.querySelectorAll('.admin-only').forEach(el => { el.hidden = !isAdmin; });
+    document.getElementById("sessionBox").hidden = !session;
+    if (!session) return;
+    document.getElementById("sessionUser").textContent = session.username;
+    document.getElementById("sessionScope").textContent = isAdmin
+        ? "Admin · all devices"
+        : (assignedProjectIds(session).length ? `PM · ${assignedProjectIds(session).map(projectName).join(', ')}` : "PM · no project yet");
+    populateDashboardProjects();
+    const projectScope = document.getElementById('vacProject');
+    if (isAdmin) fillProjectSelect(projectScope, projectScope.value, false);
+    else {
+        const previous = projectScope.value || session.projectId || '';
+        projectScope.replaceChildren();
+        assignedProjectIds(session).forEach(id => { const p = projects.find(x => x.id === id); if (p) projectScope.add(new Option(p.name, id)); });
+        projectScope.value = [...projectScope.options].some(o => o.value === previous) ? previous : (projectScope.options[0]?.value || '');
+        projectScope.disabled = projectScope.options.length < 2;
+    }
+    if (!isAdmin && document.getElementById("tab-settings").classList.contains("active")) {
+        document.querySelector('[data-tab="dashboard"]').click();
+    }
+    renderProjectTab();
+}
+function startData() { if (dataStarted) return; dataStarted = true; fetchData(false); setInterval(() => fetchData(true), REFRESH_MS); }
+function signOut() { session = null; saveSession(); location.reload(); }
+function populateDashboardProjects() {
+    const sel = document.getElementById('dashboardProjectSelect');
+    if (!sel) return;
+    const previous = sel.value || selectedDashboardProject;
+    sel.replaceChildren();
+    const isAdmin = !!session && session.role === 'admin';
+    if (isAdmin) sel.add(new Option('All projects', '*'));
+    const ids = isAdmin ? projects.map(p => p.id) : (session ? assignedProjectIds(session) : []);
+    ids.forEach(id => { const p = projects.find(x => x.id === id); if (p) sel.add(new Option(p.name, id)); });
+    if (!isAdmin && ids.length > 1) sel.add(new Option('All assigned projects', '*'));
+    if (!ids.length) sel.add(new Option('No assigned projects', ''));
+    sel.value = [...sel.options].some(o => o.value === previous) ? previous : (isAdmin || ids.length > 1 ? '*' : (ids[0] || ''));
+    selectedDashboardProject = sel.value;
+}
+function fillProjectSelect(sel, value, allowUnassigned) {
+    if (!sel) return;
+    sel.replaceChildren();
+    if (allowUnassigned) sel.append(new Option("Unassigned", ""));
+    if (!projects.length) sel.append(new Option("No projects yet", ""));
+    projects.forEach(p => sel.append(new Option(p.name, p.id)));
+    sel.value = value || "";
+    if (sel.selectedIndex < 0) sel.selectedIndex = 0;
+}
+
+function renderProjects() {
+    const list = document.getElementById("projectList");
+    if (!list || !session || session.role !== "admin") return;
+    const q = (document.getElementById('searchProjects')?.value || "").toLowerCase();
+    const filtered = projects.filter(p => !q || p.name.toLowerCase().includes(q));
+    list.replaceChildren();
+    if (!filtered.length) { const e = document.createElement("li"); e.className = "manage-empty"; e.textContent = q ? "No matching projects." : "No projects yet."; list.append(e); }
+    filtered.forEach(p => {
+        const li = document.createElement("li");
+        const input = document.createElement("input");
+        input.value = p.name; input.maxLength = 60;
+        input.addEventListener("change", () => {
+            const v = input.value.trim(); if (!v) { input.value = p.name; return; }
+            p.name = v; saveProjects(); renderProjects(); renderSettings(); applyRoleUi(); renderSummary();
+        });
+        const count = document.createElement("span"); count.className = "manage-count";
+        count.textContent = `${memberCount(p.id)} name(s) · ${accountCount(p.id)} PM(s)`;
+        const del = document.createElement("button"); del.type = "button"; del.textContent = "Delete";
+        del.addEventListener("click", () => deleteProject(p.id));
+        li.append(input, count, del); list.append(li);
+    });
+    renderUsers();
+}
+function deleteProject(id) {
+    if (!confirm(`Delete "${projectName(id)}"?`)) return;
+    projects = projects.filter(p => p.id !== id);
+    Object.keys(deviceProject).forEach(k => { if (deviceProject[k] === id) delete deviceProject[k]; });
+    pmUsers.forEach(u => {
+        u.projectIds = assignedProjectIds(u).filter(pid => pid !== id);
+        u.projectId = u.projectIds[0] || null;
+    });
+    let areaChanged = false;
+    namedAreas.forEach(a => { if (a.projectId === id) { a.projectId = ''; areaChanged = true; } });
+    saveProjects(); saveDeviceProject(); saveUsers();
+    if (areaChanged) saveAreas();
+    renderProjects(); renderSettings(); renderSummary(); renderProjectTab();
+}
+function renderUsers() {
+    const list = document.getElementById("userList");
+    if (!list) return;
+    const q = (document.getElementById('searchProjects')?.value || "").toLowerCase();
+    const filtered = pmUsers.filter(u => !q || u.username.toLowerCase().includes(q));
+    list.replaceChildren();
+    if (!filtered.length) { const e = document.createElement("li"); e.className = "manage-empty"; e.textContent = q ? "No matching accounts." : "No PM accounts yet."; list.append(e); }
+    filtered.forEach(u => {
+        const li = document.createElement("li");
+        const name = document.createElement("strong"); name.textContent = u.username;
+        const assignments = document.createElement('div');
+        assignments.className = 'pm-project-assignments';
+        assignments.setAttribute('aria-label', `Projects assigned to ${u.username}`);
+        const assigned = new Set(assignedProjectIds(u));
+        projects.forEach(p => {
+            const label = document.createElement('label');
+            const checkbox = document.createElement('input'); checkbox.type = 'checkbox';
+            checkbox.checked = assigned.has(p.id); checkbox.value = p.id;
+            checkbox.addEventListener('change', () => {
+                u.projectIds = [...assignments.querySelectorAll('input:checked')].map(input => input.value);
+                u.projectId = u.projectIds[0] || null;
+                saveUsers(); if (session?.userId === u.id) session = loadSession();
+                renderProjects(); applyRoleUi(); buildFilters(); buildDateSelect(); renderSummary();
+            });
+            label.append(checkbox, document.createTextNode(p.name)); assignments.append(label);
+        });
+        const pass = document.createElement("input"); pass.type = "password"; pass.maxLength = 80; pass.placeholder = "New password";
+        const setBtn = document.createElement("button"); setBtn.type = "button"; setBtn.textContent = "Set password";
+        setBtn.addEventListener("click", async () => {
+            if (pass.value.length < 4) { accountMessage("Use at least 4 characters."); return; }
+            u.hash = await sha256Hex(`${u.username}|${pass.value}`); pass.value = ""; saveUsers();
+            accountMessage(`Password updated for ${u.username}.`);
+        });
+        const del = document.createElement("button"); del.type = "button"; del.textContent = "Delete";
+        del.addEventListener("click", () => {
+            if (!confirm(`Remove PM account "${u.username}"?`)) return;
+            pmUsers = pmUsers.filter(x => x !== u); saveUsers(); renderProjects();
+        });
+        li.append(name, assignments, pass, setBtn, del); list.append(li);
+    });
+    fillProjectSelect(document.getElementById("newUserProject"), "", false);
+}
+async function handleSignIn(e) {
+    e.preventDefault();
+    const error = document.getElementById("loginError");
+    error.textContent = 'Loading saved settings from Google Sheets…';
+    const ready = await settingsReadyPromise;
+    if (!ready) { error.textContent = 'Could not load saved settings from Google Sheets. Check the connection and reload; no changes were uploaded.'; return; }
+    const username = document.getElementById("loginUser").value.trim();
+    const password = document.getElementById("loginPass").value;
+    if (!username || !password) { error.textContent = "Enter both a username and a password."; return; }
+    session = await signIn(username, password);
+    document.getElementById("loginPass").value = "";
+    if (!session) {
+        fetchSettingsFromSheet('poll');
+        error.textContent = pmUsers.length ? "Username or password is not correct." : "Username or password is not correct. No PM accounts have synced yet.";
+        return;
+    }
+    error.textContent = "";
+    saveSession();
+    document.getElementById("loginGate").hidden = true;
+    applyRoleUi();
+    if (pendingVacancyUpload) queueSettingsPush();
+    startData();
+}
+async function addPmAccount(e) {
+    e.preventDefault();
+    const nameEl = document.getElementById("newUserName");
+    const passEl = document.getElementById("newUserPass");
+    const projectId = document.getElementById("newUserProject").value;
+    const username = nameEl.value.trim();
+    if (username.toLowerCase() === ADMIN_USER.toLowerCase()) { accountMessage("That username belongs to the admin."); return; }
+    if (pmUsers.some(u => u.username.toLowerCase() === username.toLowerCase())) { accountMessage("That username already exists."); return; }
+    if (passEl.value.length < 4) { accountMessage("Use at least 4 characters for the password."); return; }
+    if (!projects.some(p => p.id === projectId)) { accountMessage("Create a project first."); return; }
+    pmUsers.push({ id: newId(), username, projectId, projectIds: [projectId], hash: await sha256Hex(`${username}|${passEl.value}`) });
+    saveUsers(); nameEl.value = ""; passEl.value = "";
+    renderProjects();
+    accountMessage(`PM account "${username}" created.`);
+}
+
+// ============================================================
+// SETTINGS SYNC
+// ============================================================
+function currentSettingsBundle() {
+    return { updatedAt: Date.now(), names, order, hidden: [...hidden], showAll: showAllDevices, projects, users: pmUsers, deviceProject, areas: namedAreas, vacancies };
+}
+function applySettingsBundle(bundle) {
+    applyingRemoteSettings = true;
+    let preservedLocalVacancies = false;
+    try {
+        names = (bundle.names && typeof bundle.names === 'object') ? bundle.names : {};
+        order = Array.isArray(bundle.order) ? bundle.order : [];
+        hidden = new Set(Array.isArray(bundle.hidden) ? bundle.hidden : []);
+        showAllDevices = bundle.showAll !== false;
+        projects = Array.isArray(bundle.projects) ? bundle.projects.filter(p => p && p.id && typeof p.name === 'string') : [];
+        pmUsers = Array.isArray(bundle.users) ? bundle.users.filter(u => u && u.id && u.username && typeof u.hash === 'string') : [];
+        deviceProject = (bundle.deviceProject && typeof bundle.deviceProject === 'object') ? bundle.deviceProject : {};
+        namedAreas = Array.isArray(bundle.areas) ? bundle.areas.filter(isValidArea) : [];
+        const localVacancies = vacancies;
+        const v = bundle.vacancies && typeof bundle.vacancies === 'object' ? bundle.vacancies : {};
+        const remoteVacancies = { credits: v.credits && typeof v.credits === 'object' ? v.credits : {}, entries: Array.isArray(v.entries) ? v.entries.filter(isValidVacancyEntry).map(normalizeVacancyEntry) : [] };
+        if (vacanciesHaveData(localVacancies) && !vacanciesHaveData(remoteVacancies)) {
+            vacancies = localVacancies; preservedLocalVacancies = true; pendingVacancyUpload = true;
+        } else vacancies = remoteVacancies;
+        saveNames(); saveOrder(); saveHidden(); saveProjects(); saveUsers(); saveDeviceProject(); saveAreas(); saveVacancies();
+        localStorage.setItem(SHOW_ALL_KEY, showAllDevices ? '1' : '0');
+        document.getElementById('showAllDevices').checked = showAllDevices;
+        if (session) {
+            const previousId = session.userId;
+            session = loadSession();
+            if (session && previousId) { const user = pmUsers.find(u => u.id === previousId); if (user) { session.projectId = user.projectId || assignedProjectIds(user)[0] || null; session.projectIds = assignedProjectIds(user); } }
+            if (!session) { sessionStorage.setItem(SESSION_KEY, 'null'); document.getElementById('loginGate').hidden = false; }
+        }
+        applyRoleUi(); buildFilters(); buildDateSelect(); render(); renderSummary();
+        renderSettings(); renderProjects(); renderProjectTab();
+    } finally { applyingRemoteSettings = false; }
+    if (preservedLocalVacancies && session) queueSettingsPush();
+}
+function setSyncStatus(text) { console.log('[settings-sync]', text); const el = document.getElementById('status'); if (el && /failed|could not|offline/i.test(text)) { el.textContent = text; el.className = 'error'; } }
+function canPushSettings() { if (!session) return false; if (session.role === 'admin') return true; return settingsBootSynced; }
+function queueSettingsPush() {
+    if (applyingRemoteSettings || !canPushSettings()) return;
+    if (!settingsSyncUrl) { setSyncStatus('No Apps Script URL configured.'); return; }
+    clearTimeout(settingsSaveTimer);
+    settingsSaveTimer = setTimeout(() => pushSettingsNow('change'), 3000);
+}
+function pushSettingsNow() {
+    if (!canPushSettings()) return;
+    if (!settingsSyncUrl) { setSyncStatus('No Apps Script URL configured.'); return; }
+    if (!navigator.onLine) { setSyncStatus('Offline.'); return; }
+    const settings = currentSettingsBundle();
+    const payload = JSON.stringify({ key: SYNC_SECRET, settings });
+    lastSheetUpdatedAt = settings.updatedAt;
+    localStorage.setItem(SETTINGS_UPDATED_AT_KEY, String(lastSheetUpdatedAt));
+    fetch(settingsSyncUrl, { method: 'POST', body: payload, headers: { 'Content-Type': 'text/plain;charset=utf-8' } })
+        .then(res => { if (!res.ok) throw new Error('HTTP ' + res.status); setSyncStatus('Settings saved.'); })
+        .catch(() => {
+            if (navigator.sendBeacon) { navigator.sendBeacon(settingsSyncUrl, new Blob([payload], { type: 'text/plain' })); setSyncStatus('Settings sent.'); }
+            else setSyncStatus('Could not reach the Apps Script URL.');
+        });
+}
+function flushPendingSettingsPush() {
+    if (!settingsSaveTimer || !settingsSyncUrl || !canPushSettings()) return;
+    clearTimeout(settingsSaveTimer); settingsSaveTimer = null;
+    const payload = JSON.stringify({ key: SYNC_SECRET, settings: currentSettingsBundle() });
+    if (navigator.sendBeacon) navigator.sendBeacon(settingsSyncUrl, new Blob([payload], { type: 'text/plain' }));
+}
+function fetchSettingsFromSheet(mode) {
+    let finished = false;
+    const finishBoot = ok => {
+        if (mode !== 'boot' || finished) return;
+        finished = true;
+        if (ok) settingsBootSynced = true;
+        resolveSettingsReady(ok);
+    };
+    window.settingsSheetCallback = function(response) {
+        try {
+            if (!response || response.status === 'error' || !response.table || !Array.isArray(response.table.rows)) throw new Error('Google Sheets returned an invalid response');
+            const cell = response.table && response.table.rows && response.table.rows[0] && response.table.rows[0].c && response.table.rows[0].c[0];
+            const raw = cell && typeof cell.v === 'string' ? cell.v : '';
+            if (!raw) {
+                // An explicitly empty settings range is not authorization to overwrite data.
+                settingsSheetEmptyAtBoot = true;
+                finishBoot(true);
+                return;
+            }
+            const bundle = JSON.parse(raw);
+            if (!bundle || typeof bundle.updatedAt !== 'number') throw new Error('invalid settings bundle');
+            if (mode === 'boot') {
+                settingsSheetEmptyAtBoot = false;
+                const localUpdatedAt = Number(localStorage.getItem(SETTINGS_UPDATED_AT_KEY)) || 0;
+                if (bundle.updatedAt >= localUpdatedAt) {
+                    lastSheetUpdatedAt = bundle.updatedAt;
+                    applySettingsBundle(bundle);
+                    setSyncStatus('Settings loaded.');
+                } else {
+                    lastSheetUpdatedAt = bundle.updatedAt;
+                    pendingVacancyUpload = true;
+                }
+                finishBoot(true);
+                if (session && session.role === 'admin' && settingsSheetEmptyAtBoot && !settingsInitialPushDone) {
+                    settingsInitialPushDone = true;
+                    pushSettingsNow();
+                }
+            } else if (settingsBootSynced && bundle.updatedAt > lastSheetUpdatedAt) {
+                lastSheetUpdatedAt = bundle.updatedAt;
+                applySettingsBundle(bundle);
+                setSyncStatus('Updated.');
+            }
+        } catch (err) {
+            console.warn('[settings-sync] read failed; keeping local data untouched', err);
+            if (mode === 'boot') { settingsSheetEmptyAtBoot = null; finishBoot(false); setSyncStatus('Could not load saved settings from Google Sheets.'); }
+        }
+    };
+    const script = document.createElement('script');
+    script.src = `https://docs.google.com/spreadsheets/d/${SHEET_ID}/gviz/tq?tqx=out:json;responseHandler:settingsSheetCallback&headers=0&gid=${SETTINGS_GID}`;
+    script.onerror = () => {
+        if (mode === 'boot') { settingsSheetEmptyAtBoot = null; finishBoot(false); setSyncStatus('Could not load saved settings from Google Sheets.'); }
+    };
+    document.body.appendChild(script);
+    setTimeout(() => {
+        if (script.parentNode) script.parentNode.removeChild(script);
+        if (mode === 'boot' && !finished) { settingsSheetEmptyAtBoot = null; finishBoot(false); setSyncStatus('Google Sheets settings read timed out; no changes were uploaded.'); }
+    }, 10000);
+}
+
+// ============================================================
+// TABS
+// ============================================================
+function initTabs() {
+    const buttons = document.querySelectorAll('.tab-btn');
+    buttons.forEach(btn => {
+        btn.onclick = () => {
+            const target = btn.dataset.tab;
+            buttons.forEach(b => b.classList.toggle('active', b === btn));
+            document.querySelectorAll('.tab-panel').forEach(p => p.classList.toggle('active', p.id === 'tab-' + target));
+            if (target === 'dashboard') renderSummary();
+            if (target === 'project') { renderProjects(); renderProjectTab(); }
+            if (target === 'settings') { renderSettings(); renderProjects(); }
+            if (target === 'report') renderReportControls();
+        };
+    });
+    document.getElementById('tabs').style.display = 'flex';
+    applyRoleUi();
+}
+
+// ============================================================
+// FETCH
+// ============================================================
+function fetchData(isAutoRefresh = false) {
+    const status = document.getElementById('status');
+    if (!isAutoRefresh) { status.textContent = "Fetching data from Google..."; status.className = "loading"; }
+    window.googleSheetCallback = function(response) {
+        try {
+            if (response.status === 'error') throw new Error(response.errors[0].detailed_message);
+            const table = response.table;
+            const newHeaders = table.cols.map(col => col.label || col.id);
+            const newRows = table.rows.map(row => {
+                const obj = {};
+                row.c.forEach((cell, i) => { const h = newHeaders[i]; obj[h] = cell ? (cell.f || cell.v || "") : ""; });
+                return obj;
+            });
+            const newSignature = JSON.stringify(newRows);
+            if (newSignature !== lastDataSignature) {
+                const previousRows = rows;
+                const wasLoaded = lastDataSignature !== '';
+                headers = newHeaders; rows = newRows; lastDataSignature = newSignature;
+                buildDeviceNidMap();
+                if (wasLoaded) detectNewLocations(previousRows, newRows);
+                buildFilters(); buildDateSelect(); render(); renderSummary();
+                renderSettings(); renderProjects(); renderProjectTab();
+                if (session && settingsBootSynced && settingsSheetEmptyAtBoot && !settingsInitialPushDone) { settingsInitialPushDone = true; pushSettingsNow(); }
+                document.getElementById('controls').style.display = 'flex';
+                document.getElementById('stats').style.display = 'block';
+                document.getElementById('tableWrap').style.display = 'block';
+                document.getElementById('summaryControls').style.display = 'flex';
+                document.getElementById('summaryWrap').style.display = 'block';
+                initTabs();
+                initMapOnce();
+            }
+            status.textContent = ""; status.className = "";
+            setRefreshIndicator(true);
+        } catch (e) {
+            if (!isAutoRefresh) { status.textContent = "⚠️ Error parsing data: " + e.message; status.className = "error"; }
+            setRefreshIndicator(false);
+        }
+    };
+    const url = `https://docs.google.com/spreadsheets/d/${SHEET_ID}/gviz/tq?tqx=out:json;responseHandler:googleSheetCallback&headers=1&gid=${GID}`;
+    const script = document.createElement('script');
+    script.src = url;
+    script.onerror = () => {
+        if (!isAutoRefresh) { status.textContent = "⚠️ Failed to load script."; status.className = "error"; }
+        setRefreshIndicator(false);
+    };
+    document.body.appendChild(script);
+    setTimeout(() => { if (script.parentNode) script.parentNode.removeChild(script); }, 5000);
+}
+function locationId(row) {
+    return JSON.stringify([(row['Device ID'] || '').trim(), normalizeDate(row.Date), String(row.Time || '').trim(),
+        (row.Event || '').trim().toUpperCase(), String(row['NID or Geolocations'] || '').trim()]);
+}
+function detectNewLocations(previousRows, nextRows) {
+    const known = new Set(previousRows.map(locationId));
+    const until = Date.now() + FLASH_MS;
+    nextRows.forEach(row => {
+        const id = locationId(row);
+        const dev = (row['Device ID'] || '').trim();
+        if (known.has(id) || !dev || (row.Event || '').trim().toUpperCase() !== 'WORK_EVENT' || !parseCoords(row['NID or Geolocations'])) return;
+        recentLocations.set(id, { key: deviceToNid[dev] || dev, date: normalizeDate(row.Date), until });
+    });
+}
+function updateLocationFlashes() {
+    const now = Date.now();
+    const selectedDate = document.getElementById('dateSelect')?.value;
+    const ok = allowedKeys();
+    const activeKeys = new Set();
+    let count = 0;
+    recentLocations.forEach((entry, id) => {
+        if (entry.until <= now) recentLocations.delete(id);
+        else if (entry.date === selectedDate && (!ok || ok.has(entry.key))) { activeKeys.add(entry.key); count++; }
+    });
+    document.querySelectorAll('#summaryTable .device-row').forEach(row => row.classList.toggle('new-location', activeKeys.has(row.dataset.key)));
+    Object.values(pathLayersByKey).forEach(layers => layers.forEach(layer => {
+        if (!(layer instanceof L.Marker)) return;
+        const flashing = recentLocations.has(layer.options.locationId);
+        const icon = layer.getElement(); if (icon) icon.classList.toggle('new-location', flashing);
+        if (layer.options.zIndexOffset !== (flashing ? 1000 : 0)) layer.setZIndexOffset(flashing ? 1000 : 0);
+    }));
+    const status = document.getElementById('newLocationStatus');
+    if (!status) return;
+    const message = count ? `NEW DATA · ${count} new location${count === 1 ? '' : 's'} · highlighted for 20s` : '';
+    if (status.textContent !== message) status.textContent = message;
+}
+function setRefreshIndicator(ok) {
+    const dot = document.getElementById('refreshDot');
+    const txt = document.getElementById('refreshText');
+    if (!dot) return;
+    if (ok) { dot.className = 'refresh-dot'; txt.textContent = `Auto-refresh every ${REFRESH_MS / 1000}s · last ok ${dateToHMS(new Date())}`; }
+    else { dot.className = 'refresh-dot error'; txt.textContent = `Auto-refresh error at ${dateToHMS(new Date())} — will retry`; }
+}
+
+// ============================================================
+// DATA PROCESSING
+// ============================================================
+function extractNid(raw) { if (!raw) return null; const m = String(raw).trim().match(/^NID:\s*(\d{14})\b/); return m ? m[1] : null; }
+function buildDeviceNidMap() {
+    deviceToNid = {}; nidToDevices = {};
+    let conflicts = 0;
+    rows.forEach(r => {
+        const ev = (r.Event || "").trim().toUpperCase();
+        const dev = (r['Device ID'] || "").trim();
+        if (!dev) return;
+        if (ev === "DEVICE_REGISTRATION") {
+            const nid = extractNid(r['NID or Geolocations']);
+            if (nid) { if (deviceToNid[dev] && deviceToNid[dev] !== nid) conflicts++; deviceToNid[dev] = nid; }
+        }
+    });
+    Object.entries(deviceToNid).forEach(([dev, nid]) => { (nidToDevices[nid] ||= new Set()).add(dev); });
+    window.__nidConflicts = conflicts;
+}
+function allDeviceKeys() {
+    const keys = new Set();
+    rows.forEach(r => { const dev = (r['Device ID'] || "").trim(); if (dev) keys.add(deviceToNid[dev] || dev); });
+    return [...keys];
+}
+function rawDeviceIdsForKey(key) { if (/^\d{14}$/.test(key)) return [...(nidToDevices[key] || [])]; return [key]; }
+
+// ============================================================
+// FILTERS & DATE SELECT
+// ============================================================
+function buildFilters() {
+    const evSel = document.getElementById('eventFilter');
+    const devSel = document.getElementById('deviceFilter');
+    const prevEv = evSel.value, prevDev = devSel.value;
+    const visible = scopedRows();
+    const events = [...new Set(visible.map(r => r.Event).filter(Boolean))].sort();
+    const devices = scopedKeys(allDeviceKeys()).sort();
+    evSel.innerHTML = '<option value="">All Events</option>' + events.map(e => `<option>${e}</option>`).join('');
+    devSel.innerHTML = '<option value="">All Devices</option>' + devices.map(d => `<option>${d}</option>`).join('');
+    if ([...evSel.options].some(o => o.value === prevEv)) evSel.value = prevEv;
+    if ([...devSel.options].some(o => o.value === prevDev)) devSel.value = prevDev;
+}
+function displayDevice(deviceId) { if (!deviceId) return ""; const nid = deviceToNid[deviceId]; return nid || deviceId; }
+
+function buildDateSelect() {
+    const sel = document.getElementById('dateSelect');
+    const prev = sel.value;
+    const dataDates = dashboardRows().map(r => normalizeDate(r.Date)).filter(Boolean).sort();
+    const today = todayISO();
+    const dates = new Set(dataDates);
+    dates.add(today);
+    if (dataDates.length) {
+        let d = new Date(dataDates[0] + 'T12:00:00');
+        const end = new Date(today + 'T12:00:00');
+        while (d <= end) {
+            dates.add(`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`);
+            d.setDate(d.getDate() + 1);
+        }
+    }
+    const sorted = [...dates].sort().reverse();
+    sel.innerHTML = sorted.map(d => `<option value="${d}">${d}</option>`).join('');
+    if (prev && [...sel.options].some(o => o.value === prev)) sel.value = prev;
+    sel.onchange = () => { renderSummary(); renderAreas(); };
+}
+function normalizeDate(raw) {
+    if (!raw) return "";
+    const s = String(raw).trim();
+    if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s.slice(0, 10);
+    const d = new Date(s);
+    if (!isNaN(d)) return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+    return s;
+}
+function todayISO() {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+}
+
+// ============================================================
+// RAW TABLE
+// ============================================================
+function getFiltered() {
+    const q = document.getElementById('search').value.toLowerCase();
+    const ev = document.getElementById('eventFilter').value;
+    const dv = document.getElementById('deviceFilter').value;
+    return scopedRows().filter(r => {
+        if (ev && r.Event !== ev) return false;
+        if (dv && displayDevice(r['Device ID']) !== dv) return false;
+        if (q && !Object.values(r).some(v => String(v).toLowerCase().includes(q))) return false;
+        return true;
+    });
+}
+function render() {
+    const data = getFiltered();
+    const thead = document.querySelector('#dataTable thead');
+    const tbody = document.querySelector('#dataTable tbody');
+    const displayHeaders = headers.map(h => h === 'Device ID' ? 'Device ID (→ NID)' : h);
+    thead.innerHTML = `<tr>${displayHeaders.map(h => `<th>${h}</th>`).join('')}</tr>`;
+    tbody.innerHTML = data.map(r => {
+        return `<tr>${headers.map(h => {
+            let cell = r[h] ?? "";
+            if (h === 'Time') cell = `<span class="time-cell">${formatTime(cell)}</span>`;
+            if (h === 'Device ID') {
+                const nid = deviceToNid[cell];
+                if (nid) {
+                    const name = names[nid] ? ` — ${names[nid]}` : "";
+                    cell = `${escapeHtml(cell)}<br><span class="nid-cell">→ ${escapeHtml(nid)}${escapeHtml(name)}</span>`;
+                } else cell = escapeHtml(cell);
+            }
+            return `<td>${cell}</td>`;
+        }).join('')}</tr>`;
+    }).join('');
+    const violations = data.filter(r => /yes|true|1|violation/i.test(r.Violation || "")).length;
+    const dates = data.map(r => normalizeDate(r.Date)).filter(Boolean).sort();
+    const range = dates.length ? `${dates[0]} → ${dates[dates.length-1]}` : "n/a";
+    const conflictNote = window.__nidConflicts ? ` &nbsp;|&nbsp; <span class="badge warn">⚠️ ${window.__nidConflicts} NID conflict(s)</span>` : "";
+    const visibleKeys = scopedKeys(allDeviceKeys());
+    const namedVisible = visibleKeys.filter(k => names[k]).length;
+    document.getElementById('stats').innerHTML = `
+        <strong>Rows shown:</strong> ${data.length} / ${scopedRows().length} &nbsp;|&nbsp;
+        <strong>Violations:</strong> ${violations} &nbsp;|&nbsp;
+        <strong>Devices you can see:</strong> ${visibleKeys.length} &nbsp;|&nbsp;
+        <strong>Named:</strong> ${namedVisible}${conflictNote}
+        <br><small>Date range: ${range} · Columns: ${headers.join(' · ')}</small>`;
+}
+
+// ============================================================
+// MAP
+// ============================================================
+function resizeMapToTable() {
+    const wrap = document.getElementById('summaryWrap');
+    if (!wrap || !wrap.clientHeight) return;
+    const headerHeight = document.querySelector('#summaryTable thead').offsetHeight;
+    wrap.style.setProperty('--summary-header-height', `${headerHeight}px`);
+    const rowHeight = parseFloat(getComputedStyle(wrap).getPropertyValue('--summary-row-height')) || 56;
+    const rowCount = wrap.querySelectorAll('tbody tr.device-row').length;
+    const rowsHeight = Math.round(rowCount * rowHeight);
+    const available = wrap.clientHeight - headerHeight - 2;
+    const height = rowCount ? Math.min(rowsHeight, available) : available;
+    wrap.style.setProperty('--map-height', `${Math.max(300, height)}px`);
+    if (map) map.invalidateSize({ pan: false });
+}
+function initMapOnce() {
+    resizeMapToTable();
+    const mapEl = document.getElementById('map');
+    if (!mapEl) return;
+    if (map) { if (!mapEl._leaflet_id) map = null; else return; }
+
+    map = L.map('map', { zoomControl: true, worldCopyJump: true, attributionControl: false }).setView([30.05, 31.25], 6);
+    lightStreetLayer = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}', { maxZoom: 16 });
+    darkMapLayer = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}', { maxZoom: 16 });
+    const baseLayers = {
+        Street: lightStreetLayer,
+        Satellite: L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19 }),
+        Terrain: L.tileLayer('https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png', { maxZoom: 17 })
+    };
+    activeMapLayer = (document.body.classList.contains('dark-theme') && selectedMapType === 'Street') ? darkMapLayer : baseLayers[selectedMapType];
+    activeMapLayer.addTo(map);
+    L.control.layers(baseLayers, null, { collapsed: false }).addTo(map);
+    map.on('baselayerchange', e => { selectedMapType = e.name; activeMapLayer = e.layer; });
+
+    const AddPointControl = L.Control.extend({
+        options: { position: 'topleft' },
+        onAdd: function() {
+            const container = L.DomUtil.create('div', 'leaflet-control-addpoint leaflet-bar');
+            const link = L.DomUtil.create('a', '', container);
+            link.innerHTML = '&#x1F4CD;'; link.href = '#';
+            link.title = 'Add point marker on map';
+            link.setAttribute('role', 'button'); link.setAttribute('aria-label', 'Add point marker on map');
+            L.DomEvent.on(link, 'click', L.DomEvent.stopPropagation).on(link, 'click', L.DomEvent.preventDefault).on(link, 'click', openPointCollector);
+            return container;
+        }
+    });
+    map.addControl(new AddPointControl());
+
+    areaLayerGroup = L.layerGroup().addTo(map);
+    mapLayerGroup = L.layerGroup().addTo(map);
+    map.on('click', onMapClick);
+    renderAreas();
+
+    const mapContainer = map.getContainer();
+    mapResizeObserver.observe(mapContainer);
+    mapContainer.classList.toggle('placing-area', !!pendingArea);
+    L.DomEvent.on(mapContainer, 'click dblclick', L.DomEvent.stopPropagation);
+}
+function openPointCollector(e) {
+    if (e) L.DomEvent.stop(e);
+    const pc = document.getElementById('pointCollector');
+    pc.classList.add('open');
+    document.getElementById('pcName').value = '';
+    document.getElementById('pcRadius').value = '100';
+    document.getElementById('pcStatus').textContent = '';
+    const isPM = session && session.role !== 'admin';
+    const projLabel = document.getElementById('pcProjectLabel');
+    const projSel = document.getElementById('pcProject');
+    if (isPM) { projLabel.hidden = true; fillProjectSelect(projSel, session.projectId || '', false); }
+    else { projLabel.hidden = false; fillProjectSelect(projSel, '', true); }
+    const mapEl = document.getElementById('map');
+    if (mapEl) {
+        const rect = mapEl.getBoundingClientRect();
+        pc.style.left = (rect.left + 60) + 'px';
+        pc.style.top = (rect.top + 60) + 'px';
+    }
+    pendingPointLatLng = null;
+    if (map) {
+        map.getContainer().classList.add('placing-area');
+        document.getElementById('pcStatus').textContent = 'Click on the map to choose the point location.';
+    }
+}
+function closePointCollector() {
+    document.getElementById('pointCollector').classList.remove('open');
+    pendingPointLatLng = null;
+    if (map) map.getContainer().classList.remove('placing-area');
+    document.getElementById('pcStatus').textContent = '';
+}
+function savePointFromCollector() {
+    const name = document.getElementById('pcName').value.trim();
+    const radius = Number(document.getElementById('pcRadius').value);
+    let projectId = document.getElementById('pcProject').value || '';
+    if (session && session.role !== 'admin') projectId = session.projectId || '';
+    if (!name) { document.getElementById('pcStatus').textContent = 'Enter a point name.'; return; }
+    if (!Number.isFinite(radius) || radius < 1) { document.getElementById('pcStatus').textContent = 'Radius must be a positive number.'; return; }
+    if (!pendingPointLatLng) { document.getElementById('pcStatus').textContent = 'Click on the map to choose the point location.'; return; }
+    namedAreas.push({ name, lat: pendingPointLatLng.lat, lng: pendingPointLatLng.lng, radius, projectId });
+    saveAreas(); renderAreas(); renderSummary();
+    closePointCollector();
+    const el = document.getElementById('areaStatus'); if (el) el.textContent = `Point "${name}" saved with ${radius} m radius.`;
+}
+function onMapClick(e) {
+    if (e.target !== map) return;
+    const target = e.originalEvent && e.originalEvent.target;
+    if (target && target.closest && target.closest('.leaflet-popup, .leaflet-tooltip, .leaflet-control')) return;
+    const pc = document.getElementById('pointCollector');
+    if (pc.classList.contains('open') && !pendingPointLatLng) {
+        pendingPointLatLng = e.latlng;
+        document.getElementById('pcStatus').textContent = `Location set: ${e.latlng.lat.toFixed(5)}, ${e.latlng.wrap().lng.toFixed(5)}. Click "Save point" to confirm.`;
+        return;
+    }
+    if (pendingArea) { placeArea(e.latlng); return; }
+    const clickPt = map.latLngToContainerPoint(e.latlng);
+    const hits = [];
+    Object.entries(pathLayersByKey).forEach(([key, layers]) => {
+        const poly = layers.find(l => l instanceof L.Polyline);
+        if (!poly) return;
+        const latlngs = poly.getLatLngs();
+        let best = Infinity;
+        for (let i = 0; i < latlngs.length; i++) {
+            const p = map.latLngToContainerPoint(latlngs[i]);
+            best = Math.min(best, clickPt.distanceTo(p));
+            if (i > 0) { const prev = map.latLngToContainerPoint(latlngs[i - 1]); best = Math.min(best, distToSegment(clickPt, prev, p)); }
+        }
+        if (best <= 10) hits.push({ key, dist: best });
+    });
+    if (!hits.length) return;
+    hits.sort((a, b) => a.dist - b.dist);
+    if (hits.length === 1) { toggleDeviceSelection(hits[0].key); return; }
+    const items = hits.map(({ key }) => `<a href="#" class="path-pick" data-key="${escapeAttr(key)}">${escapeHtml(names[key] || key)}</a>`).join('');
+    const popup = L.popup({ minWidth: 180 }).setLatLng(e.latlng).setContent(`<strong>${hits.length} devices on this path</strong>${items}`).openOn(map);
+    popup.getElement().querySelectorAll('.path-pick').forEach(a => {
+        a.addEventListener('click', ev => { ev.preventDefault(); ev.stopPropagation(); selectedMapKey = a.dataset.key; renderSummary(); });
+    });
+}
+function distToSegment(p, a, b) {
+    const dx = b.x - a.x, dy = b.y - a.y;
+    const len2 = dx * dx + dy * dy;
+    if (!len2) return p.distanceTo(a);
+    const t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / len2));
+    return Math.hypot(p.x - (a.x + t * dx), p.y - (a.y + t * dy));
+}
+function makePinIcon(color) {
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="30" height="30"><path fill="${color}" stroke="#333" stroke-width="1.2" d="M12 0C7.03 0 3 4.03 3 9c0 6.75 9 15 9 15s9-8.25 9-15c0-4.97-4.03-9-9-9zm0 12.5c-1.93 0-3.5-1.57-3.5-3.5s1.57-3.5 3.5-3.5 3.5 1.57 3.5 3.5-1.57 3.5-3.5 3.5z"/></svg>`;
+    return L.divIcon({ className: 'gmap-pin', html: svg, iconSize: [30, 30], iconAnchor: [15, 30], popupAnchor: [0, -30] });
+}
+function getDeviceColor(key) { if (!deviceColorByKey[key]) { deviceColorByKey[key] = PATH_COLORS[colorIndex % PATH_COLORS.length]; colorIndex++; } return deviceColorByKey[key]; }
+function getPathForDeviceOnDate(key, selectedDate) {
+    const rawDevices = rawDeviceIdsForKey(key);
+    if (!rawDevices.length) return [];
+    const matches = rows.filter(r => {
+        if (normalizeDate(r.Date) !== selectedDate) return false;
+        const dev = (r['Device ID'] || "").trim();
+        if (!rawDevices.includes(dev)) return false;
+        return (r.Event || "").trim().toUpperCase() === "WORK_EVENT";
+    });
+    matches.sort((a, b) => parseTimeToSeconds(a.Time) - parseTimeToSeconds(b.Time));
+    const path = [];
+    matches.forEach(r => { const c = parseCoords(r['NID or Geolocations']); if (!c) return; path.push({ lat: c.lat, lng: c.lng, time: r.Time, rawLoc: r['NID or Geolocations'], id: locationId(r) }); });
+    return path;
+}
+function addDirectionArrows(latlngs, color) {
+    for (let i = 1; i < latlngs.length; i++) {
+        const from = map.project(latlngs[i - 1], 16);
+        const to = map.project(latlngs[i], 16);
+        if (from.equals(to)) continue;
+        const angle = Math.atan2(to.y - from.y, to.x - from.x) * 180 / Math.PI;
+        const center = map.unproject(from.add(to).divideBy(2), 16);
+        L.marker(center, { interactive: false, keyboard: false, zIndexOffset: -500,
+            icon: L.divIcon({ className: 'path-direction', iconSize: [22, 22], iconAnchor: [11, 11],
+                html: `<svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true" style="transform:rotate(${angle}deg)"><path d="M5 4 L16 11 L5 18" fill="none" stroke="white" stroke-width="6" stroke-linejoin="round"/><path d="M5 4 L16 11 L5 18" fill="none" stroke="${color}" stroke-width="3" stroke-linejoin="round"/></svg>` })
+        }).addTo(mapLayerGroup);
+    }
+}
+function fitMapToBounds(bounds) {
+    if (!map || !bounds || !bounds.isValid()) return;
+    let fittedSize = null;
+    const apply = () => { map.invalidateSize({ pan: false }); fittedSize = map.getSize(); map.fitBounds(bounds.pad(0.15), { maxZoom: 16, padding: [35, 40], animate: false }); };
+    apply();
+    requestAnimationFrame(() => {
+        const size = map.getSize();
+        const cropped = !map.getBounds().contains(bounds);
+        const resized = !fittedSize || size.x !== fittedSize.x || size.y !== fittedSize.y;
+        if (cropped || resized) apply();
+    });
+}
+function renderMap() {
+    if (!map || !mapLayerGroup) return;
+    map.closePopup(); mapLayerGroup.clearLayers(); pathLayersByKey = {};
+    const selectedDate = document.getElementById('dateSelect').value;
+    if (!selectedDate) return;
+    const focusKey = (selectedMapKey && currentSummary.some(s => s.key === selectedMapKey)) ? selectedMapKey : null;
+    const keysToDraw = focusKey ? [focusKey] : currentSummary.map(s => s.key);
+    const dayOver = selectedDate < todayISO();
+    let anyBounds = null;
+    keysToDraw.forEach(key => {
+        const path = getPathForDeviceOnDate(key, selectedDate);
+        if (!path.length) return;
+        const color = getDeviceColor(key);
+        const latlngs = path.map(p => [p.lat, p.lng]);
+        const polyline = L.polyline(latlngs, { color, weight: 3, opacity: 0.85 }).addTo(mapLayerGroup);
+        const name = names[key] || key;
+        polyline.bindTooltip(`${escapeHtml(name)} — ${path.length} point(s)`, { sticky: true });
+        addDirectionArrows(latlngs, color);
+        const start = path[0];
+        const startMarker = L.marker([start.lat, start.lng], { icon: makePinIcon('#3cb44b'), locationId: start.id })
+            .addTo(mapLayerGroup).bindPopup(`<strong>${escapeHtml(name)}</strong><br>Arrive: ${formatTime(start.time) || "—"}`);
+        const end = path[path.length - 1];
+        const endLabel = dayOver ? "Leave" : "Last Known";
+        const endColor = dayOver ? '#e6194b' : '#f58231';
+        const endMarker = L.marker([end.lat, end.lng], { icon: makePinIcon(endColor), locationId: end.id })
+            .addTo(mapLayerGroup).bindPopup(`<strong>${escapeHtml(name)}</strong><br>${endLabel}: ${formatTime(end.time) || "—"}`);
+        const midMarkers = [];
+        for (let i = 1; i < path.length - 1; i++) {
+            const p = path[i];
+            midMarkers.push(L.marker([p.lat, p.lng], { icon: makePinIcon('#1a73e8'), locationId: p.id })
+              .addTo(mapLayerGroup).bindPopup(`<strong>${escapeHtml(name)}</strong><br>${formatTime(p.time)}<br><small>${escapeHtml(p.rawLoc)}</small>`));
+        }
+        pathLayersByKey[key] = [polyline, startMarker, endMarker, ...midMarkers];
+        [startMarker, endMarker, ...midMarkers].forEach(m => {
+            m.on('click', () => { if (pendingArea) placeArea(m.getLatLng()); else if (selectedMapKey !== key) toggleDeviceSelection(key); });
+        });
+        if (!anyBounds) anyBounds = L.latLngBounds(latlngs);
+        else latlngs.forEach(ll => anyBounds.extend(ll));
+    });
+    applyMapHighlight();
+    updateLocationFlashes();
+    if (anyBounds && anyBounds.isValid()) fitMapToBounds(anyBounds);
+}
+function applyMapHighlight() {
+    Object.entries(pathLayersByKey).forEach(([key, layers]) => {
+        const isSelected = (selectedMapKey === key);
+        const dim = (selectedMapKey && !isSelected);
+        layers.forEach(layer => {
+            if (layer instanceof L.Polyline) layer.setStyle({ opacity: dim ? 0.15 : 0.9, weight: isSelected ? 5 : 3 });
+            else if (layer instanceof L.Marker) { const el = layer.getElement(); if (el) el.style.opacity = dim ? 0.3 : 1; }
+            if (isSelected && layer instanceof L.Polyline) layer.bringToFront();
+        });
+    });
+}
+
+// ============================================================
+// DASHBOARD
+// ============================================================
+function sortedKeys(keys) {
+    const orderIndex = new Map(order.map((k, i) => [k, i]));
+    return [...keys].sort((a, b) => {
+        const ia = orderIndex.has(a) ? orderIndex.get(a) : Infinity;
+        const ib = orderIndex.has(b) ? orderIndex.get(b) : Infinity;
+        if (ia !== ib) return ia - ib;
+        return a.localeCompare(b);
+    });
+}
+function toggleDeviceSelection(key) { selectedMapKey = selectedMapKey === key ? null : key; renderSummary(); }
+function areaForPoint(lat, lng) {
+    const areas = visibleAreas();
+    if (!areas.length || !isFinite(lat) || !isFinite(lng)) return "";
+    const point = L.latLng(lat, lng);
+    let best = null;
+    areas.forEach(a => { if (point.distanceTo(L.latLng(a.lat, a.lng)) <= a.radius && (!best || a.radius < best.radius)) best = a; });
+    return best ? best.name : "";
+}
+function renderSummary() {
+    const selectedDate = document.getElementById('dateSelect').value;
+    const tbody = document.querySelector('#summaryTable tbody');
+    if (!selectedDate) {
+        if (map) { mapResizeObserver.unobserve(map.getContainer()); map.remove(); }
+        map = null; mapLayerGroup = null; areaLayerGroup = null; pathLayersByKey = {};
+        currentSummary = []; selectedMapKey = null; tbody.replaceChildren();
+        return;
+    }
+    const dayOver = selectedDate < todayISO();
+    const dayRows = dashboardRows().filter(r => normalizeDate(r.Date) === selectedDate);
+    const groups = {};
+    dayRows.forEach(r => {
+        const dev = (r['Device ID'] || "").trim();
+        if (!dev) return;
+        const key = deviceToNid[dev] || dev;
+        if (!groups[key]) groups[key] = [];
+        groups[key].push(r);
+    });
+    let keysForTable = showAllDevices ? [...new Set([...allDeviceKeys(), ...Object.keys(groups)])] : [...new Set(Object.keys(groups))];
+    const projectFilter = document.getElementById('dashboardProjectSelect')?.value || '*';
+    keysForTable = scopedKeys(keysForTable).filter(k => (projectFilter === '*' || deviceProject[k] === projectFilter) && !hidden.has(k));
+    keysForTable = sortedKeys(keysForTable);
+
+    const summary = keysForTable.map(key => {
+        const entries = (groups[key] || []).slice().sort((a, b) => parseTimeToSeconds(a.Time) - parseTimeToSeconds(b.Time));
+        const hasEntries = entries.length > 0;
+        const arriveRaw = hasEntries ? entries[0].Time : "";
+        const latestRaw = hasEntries ? entries[entries.length - 1].Time : "";
+        const isNid = /^\d{14}$/.test(key);
+        let arriveArea = "", lastArea = "";
+        if (hasEntries) {
+            const path = getPathForDeviceOnDate(key, selectedDate);
+            if (path.length) {
+                const arrivePoint = path.find(p => formatTime(p.time) === formatTime(arriveRaw)) || path[0];
+                const lastPoint = path.find(p => formatTime(p.time) === formatTime(latestRaw)) || path[path.length - 1];
+                arriveArea = areaForPoint(arrivePoint.lat, arrivePoint.lng);
+                lastArea = areaForPoint(lastPoint.lat, lastPoint.lng);
+            }
+        }
+        const vac = vacancyForDeviceKey(key, selectedDate);
+        return {
+            key, isNid, hasEntries,
+            arrive: hasEntries ? formatTimeHM(arriveRaw) : "",
+            leave: hasEntries && dayOver ? formatTimeHM(latestRaw) : "",
+            lastKnown: hasEntries && !dayOver ? formatTimeHM(latestRaw) : "",
+            arriveArea, lastArea,
+            absent: !hasEntries && dayOver && !vac,
+            vacText: vacancyBadgeText(vac),
+            vacTitle: vacancyBadgeTitle(vac)
+        };
+    });
+    currentSummary = summary;
+    if (selectedMapKey && !summary.some(s => s.key === selectedMapKey)) selectedMapKey = null;
+    const numRows = Math.max(summary.length, 1);
+    let html = "";
+    if (summary.length === 0) {
+        html = `<tr>
+            <td colspan="4" style="text-align:center;color:#888;padding:1rem;">No employees to show for ${selectedDate}</td>
+            <td class="map-cell expand" rowspan="1"><div id="map"></div></td>
+        </tr>`;
+    } else {
+        summary.forEach((s, index) => {
+            const nameVal = names[s.key] || "";
+            let labelText = (s.isNid && nameVal) ? escapeHtml(nameVal) : escapeHtml(s.key);
+            const dash = '<span class="no-time">—</span>';
+            const locTag = area => area ? `<span class="loc-tag">${escapeHtml(area)}</span>` : "";
+            const statusText = s.vacText || (s.absent ? "غياب" : "");
+            const statusTitle = s.vacText ? s.vacTitle : `No readings and no vacancy on ${selectedDate}`;
+            let firstCell;
+            if (s.isNid) firstCell = `<div class="device-line"><span class="device-label">${labelText}</span></div>`;
+            else firstCell = `<div class="device-line"><span class="device-label">${labelText}</span><span style="font-size:.75rem;color:#a55;">⚠️ no NID registered</span></div>`;
+            const arriveCell = s.arrive ? `<span class="time-cell">${s.arrive}</span>${locTag(s.arriveArea)}` : dash;
+            const leaveCell  = s.leave    ? `<span class="time-cell">${s.leave}</span>${locTag(s.lastArea)}`    : dash;
+            const knownCell  = s.lastKnown? `<span class="time-cell">${s.lastKnown}</span>${locTag(s.lastArea)}`: dash;
+            const ends = [s.arrive, s.leave || s.lastKnown].filter(Boolean);
+            const reported = s.hasEntries ? `${[...new Set(ends)].join(" → ")}${s.lastArea ? ` · ${s.lastArea}` : ""}` : "";
+            const timeCols = statusText
+                ? `<td class="shrink vac-cell" colspan="3"><span class="vac-day${s.vacText ? "" : " absent"}" dir="rtl" title="${escapeAttr(statusTitle)}">${escapeHtml(statusText)}` +
+                  (reported ? `<span class="vac-rep" title="${escapeAttr(`Reported while on vacancy: ${reported}`)}">⚠ ${escapeHtml(reported)}</span>` : "") +
+                  `</span></td>`
+                : `<td class="shrink">${arriveCell}</td><td class="shrink">${leaveCell}</td><td class="shrink">${knownCell}</td>`;
+            const rowClass = `device-row clickable${s.key === selectedMapKey ? ' selected' : ''}`;
+            html += `<tr class="${rowClass}" data-key="${escapeAttr(s.key)}"><td class="shrink">${firstCell}</td>${timeCols}`;
+            if (index === 0) html += `<td class="map-cell expand" rowspan="${numRows}"><div id="map"></div></td>`;
+            html += `</tr>`;
+        });
+    }
+    const mapContainer = map && map.getContainer();
+    tbody.innerHTML = html;
+    if (mapContainer) tbody.querySelector('#map').replaceWith(mapContainer);
+    tbody.querySelectorAll('tr.device-row').forEach(tr => {
+        tr.addEventListener('click', e => { if (!e.target.closest('.map-cell')) toggleDeviceSelection(tr.dataset.key); });
+    });
+    const selectedRow = tbody.querySelector('tr.device-row.selected');
+    if (selectedRow && document.getElementById('tab-dashboard').classList.contains('active')) selectedRow.scrollIntoView({ block: 'nearest' });
+    initMapOnce(); renderMap(); renderAreas(); renderVacancyAlerts();
+}
+
+// ============================================================
+// PROJECT TAB
+// ============================================================
+function applySubsetOrder(subset, ordered) {
+    const inSub = new Set(subset);
+    order = sortedKeys([...new Set([...allDeviceKeys(), ...subset])]);
+    let i = 0; order = order.map(k => inSub.has(k) ? ordered[i++] : k); saveOrder();
+}
+function renderProjectDevices() {
+    const tbody = document.querySelector('#projectDeviceTable tbody');
+    if (!tbody || !session) return;
+    const allKeys = projectDeviceKeys(vacancyProjectForUi());
+    const q = (document.getElementById('searchProjectDevices')?.value || "").toLowerCase();
+    const keys = allKeys.filter(k => !q || (names[k] || k).toLowerCase().includes(q) || k.includes(q));
+    if (!keys.length) { tbody.innerHTML = `<tr><td colspan="3" style="text-align:center;color:#888;padding:1rem;">${q ? 'No matching devices.' : 'No device is assigned to this project yet.'}</td></tr>`; return; }
+    tbody.innerHTML = keys.map(key => {
+        const isNid = /^\d{14}$/.test(key);
+        const keyAttr = escapeAttr(key);
+        const label = isNid
+            ? `<span class="device-label">${escapeHtml(key)}</span>`
+            : `<span class="device-label">${escapeHtml(key)}</span><span class="badge badge-hidden" style="margin-left:.35rem;">no NID</span>`;
+        const nameInput = isNid
+            ? `<input class="name-input-settings" data-key="${keyAttr}" placeholder="Assign name…" value="${escapeAttr(names[key] || '')}">`
+            : `<span style="font-size:.75rem;color:#a55;">Cannot name — no NID registered</span>`;
+        return `<tr draggable="true" data-key="${keyAttr}">
+            <td><span class="drag-handle" title="Drag to reorder">⠿</span></td>
+            <td>${label}</td><td>${nameInput}</td>
+            </tr>`;
+    }).join("");
+    tbody.querySelectorAll(".name-input-settings").forEach(inp => {
+        const key = inp.dataset.key;
+        inp.addEventListener("input", () => { const v = inp.value.trim(); if (v) names[key] = v; else delete names[key]; saveNames(); renderSummary(); });
+        inp.addEventListener("change", () => { renderVacancies(); renderAreas(); });
+    });
+    let dragKey = null;
+    tbody.querySelectorAll("tr[data-key]").forEach(tr => {
+        tr.addEventListener("dragstart", e => { dragKey = tr.dataset.key; tr.classList.add("dragging"); e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", dragKey); });
+        tr.addEventListener("dragend", () => { tr.classList.remove("dragging"); tbody.querySelectorAll("tr.drag-over").forEach(r => r.classList.remove("drag-over")); dragKey = null; });
+        tr.addEventListener("dragover", e => { if (!dragKey || tr.dataset.key === dragKey) return; e.preventDefault(); e.dataTransfer.dropEffect = "move"; tr.classList.add("drag-over"); });
+        tr.addEventListener("dragleave", () => tr.classList.remove("drag-over"));
+        tr.addEventListener("drop", e => {
+            e.preventDefault(); tr.classList.remove("drag-over");
+            const targetKey = tr.dataset.key;
+            if (!dragKey || !targetKey || dragKey === targetKey) return;
+            const seq = allKeys.slice();
+            const fromIdx = seq.indexOf(dragKey), toIdx = seq.indexOf(targetKey);
+            if (fromIdx < 0 || toIdx < 0) return;
+            seq.splice(fromIdx, 1); seq.splice(toIdx, 0, dragKey);
+            dragKey = null;
+            applySubsetOrder(allKeys, seq);
+            renderProjectDevices(); renderVacancies(); renderSummary();
+        });
+    });
+}
+function renderProjectTab() { if (!session) return; renderProjectDevices(); renderVacancies(); renderAreas(); }
+function vacancyProjectForUi() {
+    if (!session) return "";
+    if (session.role === "admin") { const sel = document.getElementById("vacProject"); return sel ? sel.value : ""; }
+    return document.getElementById("vacProject")?.value || session.projectId || "";
+}
+function vacancyLabel(typeId) { const t = vacancyType(typeId); return t ? t.ar : typeId; }
+function renderVacancies() {
+    if (!session || !document.getElementById("sec-vac")) return;
+    const isAdmin = session.role === "admin";
+    const projSel = document.getElementById("vacProject");
+    if (isAdmin) {
+        const prev = projSel.value; fillProjectSelect(projSel, prev, false);
+        if (!projects.some(p => p.id === prev)) projSel.value = projects.length ? projects[0].id : "";
+    } else {
+        const prev = projSel.value;
+        projSel.replaceChildren();
+        assignedProjectIds(session).forEach(id => { const p = projects.find(x => x.id === id); if (p) projSel.add(new Option(p.name, id)); });
+        projSel.value = [...projSel.options].some(o => o.value === prev) ? prev : (projSel.options[0]?.value || "");
+        projSel.disabled = projSel.options.length < 2;
+    }
+    const pid = vacancyProjectForUi();
+    const nameTag = document.getElementById("vacProjectName");
+    nameTag.hidden = true;
+    nameTag.textContent = isAdmin ? "" : (pid ? projectName(pid) : "No project on this account");
+    const yearSel = document.getElementById("vacYear");
+    const prevYear = yearSel.value;
+    const years = vacancyYears();
+    yearSel.replaceChildren(); years.forEach(y => yearSel.append(new Option(y, y)));
+    yearSel.value = years.includes(prevYear) ? prevYear : todayISO().slice(0, 4);
+    const year = yearSel.value;
+    const allKeys = projectDeviceKeys(pid);
+    const q = (document.getElementById('searchVac')?.value || "").toLowerCase();
+    const keys = allKeys.filter(k => !q || (names[k] || k).toLowerCase().includes(q) || k.includes(q));
+    const ready = !!pid;
+    const hint = document.getElementById("vacHint"); hint.hidden = ready;
+    if (!ready) hint.textContent = isAdmin
+        ? "Create a project, then assign devices to it under Settings → Devices, to set vacancies."
+        : "Ask the admin to put your account and your devices on the same project.";
+    document.getElementById("creditWrap").hidden = !ready;
+    document.getElementById("vacForm").hidden = !ready;
+    document.getElementById("vacWrap").hidden = !ready;
+    renderCreditTable(year, keys);
+    renderVacancyRegister(year, keys);
+}
+function renderCreditTable(year, keys) {
+    const table = document.getElementById("creditTable");
+    table.querySelector("thead").innerHTML = `<tr><th>Employee</th>${VACANCY_TYPES.map(t => `<th dir="rtl" title="${escapeHtml(t.en)}">${escapeHtml(t.ar)}</th>`).join("")}</tr>`;
+    const body = table.querySelector("tbody");
+    if (!keys.length) { body.innerHTML = `<tr><td colspan="${VACANCY_TYPES.length + 1}" style="text-align:center;color:#888;padding:1rem;">No employee is assigned to this project yet.</td></tr>`; return; }
+    body.innerHTML = keys.map(key => {
+        const name = names[key] || "";
+        const label = name && name !== key
+            ? `<span class="device-label">${escapeHtml(name)}</span><small>${escapeHtml(key)}</small>`
+            : `<span class="device-label">${escapeHtml(key)}</span>`;
+        const cells = VACANCY_TYPES.map(t => {
+            const allowed = creditFor(year, key, t.id);
+            const used = usedDays(key, t.id, year);
+            const over = used > allowed;
+            return `<td class="${over ? "over" : ""}">
+                <input class="credit-input" type="number" min="0" max="366" step="1" data-key="${escapeAttr(key)}" data-type="${t.id}" value="${allowed || ""}" aria-label="${escapeAttr(t.en)} credit for ${escapeAttr(vacancyDeviceLabel(key))}">
+                ${used ? `<span class="credit-used">${used} used</span>` : ""}
+            </td>`;
+        }).join("");
+        return `<tr><td><span class="credit-device">${label}</span></td>${cells}</tr>`;
+    }).join("");
+    body.querySelectorAll(".credit-input").forEach(inp => {
+        inp.addEventListener("change", () => {
+            const key = inp.dataset.key, typeId = inp.dataset.type;
+            setCredit(year, key, typeId, inp.value);
+            const allowed = creditFor(year, key, typeId);
+            inp.closest("td").classList.toggle("over", usedDays(key, typeId, year) > allowed);
+            renderVacancyAlerts();
+        });
+    });
+}
+function syncVacancyToInput() {
+    const label = document.getElementById("vacToLabel");
+    const input = document.getElementById("vacTo");
+    const mode = document.getElementById("vacToMode");
+    const isOutside = document.getElementById("vacType").value === OPEN_ENDED_TYPE;
+    if (isOutside) {
+        mode.hidden = false;
+        if (mode.value !== "date" && mode.value !== "infinity") mode.value = input.value === INFINITY_DATE ? "infinity" : "date";
+        if (input.value && input.value !== INFINITY_DATE) label.dataset.finiteTo = input.value;
+        const open = mode.value === "infinity";
+        if (open) {
+            if (input.value && input.value !== INFINITY_DATE) label.dataset.finiteTo = input.value;
+            input.value = INFINITY_DATE;
+        } else if (input.value === INFINITY_DATE) input.value = label.dataset.finiteTo || "";
+        input.hidden = open; input.disabled = open; input.required = !open;
+        label.classList.toggle("open-ended", open);
+    } else {
+        mode.hidden = true;
+        if (input.value === INFINITY_DATE) input.value = label.dataset.finiteTo || "";
+        input.hidden = false; input.disabled = false; input.required = false;
+        label.classList.remove("open-ended");
+    }
+}
+function renderVacancyRegister(year, keys) {
+    const keySel = document.getElementById("vacKey");
+    const prevKey = keySel.value;
+    keySel.replaceChildren();
+    keys.forEach(k => keySel.append(new Option(vacancyDeviceLabel(k), k)));
+    if (keys.includes(prevKey)) keySel.value = prevKey;
+    const typeSel = document.getElementById("vacType");
+    if (!typeSel.options.length) VACANCY_TYPES.forEach(t => typeSel.append(new Option(t.ar, t.id)));
+    const fromInp = document.getElementById("vacFrom");
+    if (!fromInp.value || fromInp.value.slice(0, 4) !== year) fromInp.value = year === todayISO().slice(0, 4) ? todayISO() : `${year}-01-01`;
+    syncVacancyToInput();
+    const body = document.querySelector("#vacTable tbody");
+    const entries = vacancies.entries
+        .filter(e => keys.includes(e.key) && e.date.slice(0, 4) === year)
+        .sort((a, b) => (a.date === b.date ? a.key.localeCompare(b.key) : a.date < b.date ? -1 : 1));
+    if (!entries.length) { body.innerHTML = `<tr><td colspan="7" style="text-align:center;color:#888;padding:1rem;">No vacancy assigned for ${year} in this project.</td></tr>`; return; }
+    body.innerHTML = entries.map(e => {
+        const allowed = creditFor(year, e.key, e.typeId);
+        const over = usedDays(e.key, e.typeId, year) > allowed;
+        const typeOpts = VACANCY_TYPES.map(t => `<option value="${t.id}"${t.id === e.typeId ? " selected" : ""}>${escapeHtml(t.ar)}</option>`).join("");
+        return `<tr data-id="${escapeAttr(e.id)}" data-finite-to="${isOpenEnded(e) ? "" : escapeAttr(e.toDate || "")}">
+            <td>${escapeHtml(vacancyDeviceLabel(e.key))}</td>
+            <td><select class="vac-type" aria-label="Vacancy type">${typeOpts}</select></td>
+            <td><input class="vac-from" type="date" value="${escapeAttr(e.date)}" aria-label="From"></td>
+            <td>${isOpenEnded(e) ? '<span class="vac-inf" title="No end date">∞</span>' : `<input class="vac-to" type="date" value="${escapeAttr(e.toDate || "")}" aria-label="To">`}</td>
+            <td class="${over ? "over" : ""}">${entryDays(e)}</td>
+            <td><input class="vac-note" maxlength="80" value="${escapeAttr(e.note || "")}" aria-label="Note"></td>
+            <td><button type="button" class="vac-del">Remove</button></td>
+        </tr>`;
+    }).join("");
+    body.querySelectorAll("tr[data-id]").forEach(tr => {
+        const entry = vacancies.entries.find(e => e.id === tr.dataset.id);
+        if (!entry) return;
+        const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+        const commit = () => { if (!isValidVacancyEntry(entry)) return; saveVacancies(); renderVacancies(); renderVacancyAlerts(); };
+        tr.querySelector(".vac-type").addEventListener("change", e => {
+            const wasOpenEnded = isOpenEnded(entry);
+            entry.typeId = e.target.value;
+            if (entry.typeId === OPEN_ENDED_TYPE && !entry.toDate) entry.toDate = INFINITY_DATE;
+            else if (wasOpenEnded) entry.toDate = tr.dataset.finiteTo || "";
+            commit();
+        });
+        tr.querySelector(".vac-from").addEventListener("change", e => {
+            if (!ISO_DATE.test(e.target.value)) { e.target.value = entry.date; return; }
+            entry.date = e.target.value;
+            if (entry.toDate && entry.toDate < entry.date) entry.toDate = entry.date;
+            commit();
+        });
+        const toInput = tr.querySelector(".vac-to");
+        if (toInput) toInput.addEventListener("change", e => {
+            const next = e.target.value;
+            if (next && (!ISO_DATE.test(next) || next < entry.date)) { e.target.value = entry.toDate || ""; return; }
+            entry.toDate = next; commit();
+        });
+        tr.querySelector(".vac-note").addEventListener("change", e => { entry.note = e.target.value.trim(); saveVacancies(); });
+        tr.querySelector(".vac-del").addEventListener("click", () => {
+            if (!confirm(`Remove this ${vacancyLabel(entry.typeId)} for ${vacancyDeviceLabel(entry.key)}?`)) return;
+            vacancies.entries = vacancies.entries.filter(x => x.id !== entry.id);
+            saveVacancies(); renderVacancies(); renderVacancyAlerts();
+        });
+    });
+}
+function addVacancy(e) {
+    e.preventDefault();
+    const status = document.getElementById("vacStatus");
+    const key = document.getElementById("vacKey").value;
+    const typeId = document.getElementById("vacType").value;
+    const from = document.getElementById("vacFrom").value;
+    const toMode = document.getElementById("vacToMode").value;
+    const to = typeId === OPEN_ENDED_TYPE && toMode === "infinity" ? INFINITY_DATE : document.getElementById("vacTo").value;
+    const note = document.getElementById("vacNote").value.trim();
+    if (!key || !vacancyType(typeId)) { status.textContent = "Pick an employee and a vacancy type."; return; }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(from)) { status.textContent = "Enter a start date."; return; }
+    if (typeId === OPEN_ENDED_TYPE && toMode === "date" && !/^\d{4}-\d{2}-\d{2}$/.test(to)) { status.textContent = "Choose an end date or select ∞ No end date."; return; }
+    if (to && to < from) { status.textContent = "The end date is before the start date."; return; }
+    const clash = vacancies.entries.find(x => x.key === key && x.date <= (to || from) && vacancyEnd(x) >= from);
+    if (clash) { status.textContent = `${vacancyDeviceLabel(key)} already has ${vacancyLabel(clash.typeId)} on ${vacancySpan(clash)}.`; return; }
+    const year = from.slice(0, 4);
+    vacancies.entries.push({ id: newId(), key, typeId, date: from, toDate: to || "", note, by: session ? session.username : "" });
+    saveVacancies();
+    const yearSel = document.getElementById("vacYear");
+    if (![...yearSel.options].some(o => o.value === year)) yearSel.append(new Option(year, year));
+    yearSel.value = year;
+    document.getElementById("vacNote").value = "";
+    syncVacancyToInput();
+    const allowed = creditFor(year, key, typeId);
+    const used = usedDays(key, typeId, year);
+    renderVacancies(); renderVacancyAlerts();
+    status.textContent = used > allowed
+        ? `Saved — over credit: ${used} of ${allowed} day(s) used for ${vacancyLabel(typeId)}.`
+        : `Saved — ${used} of ${allowed} day(s) used for ${vacancyLabel(typeId)}.`;
+}
+function buildVacancyAlerts(dateISO) {
+    if (!session) return [];
+    const ok = allowedKeys();
+    const keys = sortedKeys([...new Set([
+        ...allDeviceKeys(),
+        ...Object.values(vacancies.credits).flatMap(byKey => Object.keys(byKey || {})),
+        ...vacancies.entries.map(e => e.key)
+    ])].filter(k => (!ok || ok.has(k)) && !hidden.has(k)));
+    const date = dateISO || todayISO();
+    const year = date.slice(0, 4);
+    const dayOver = date < todayISO();
+    const withData = dateISO ? deviceKeysWithDataOn(dateISO) : new Set();
+    const out = [];
+    keys.forEach(key => {
+        const who = names[key] || key;
+        VACANCY_TYPES.forEach(t => {
+            const allowed = creditFor(year, key, t.id);
+            const used = usedDays(key, t.id, year);
+            if (!allowed && !used) return;
+            if (used > allowed) {
+                out.push({ rank: 0, html: allowed
+                    ? `<strong>${escapeHtml(who)}</strong> — ${escapeHtml(t.ar)}: <strong>${used}</strong> day(s) granted, credit is ${allowed}.`
+                    : `<strong>${escapeHtml(who)}</strong> — ${escapeHtml(t.ar)}: ${used} day(s) granted with no credit set.` });
+            } else if (used === allowed) {
+                out.push({ rank: 1, html: `<strong>${escapeHtml(who)}</strong> — ${escapeHtml(t.ar)}: all ${allowed} day(s) of credit used.` });
+            } else if (allowed - used === 1) {
+                out.push({ rank: 2, html: `<strong>${escapeHtml(who)}</strong> — ${escapeHtml(t.ar)}: 1 day left of ${allowed}.` });
+            }
+        });
+        const vac = vacancyOnDate(key, date);
+        if (vac) {
+            const t = vacancyType(vac.typeId);
+            const span = vacancySpan(vac);
+            if (withData.has(key)) out.push({ rank: 0, html: `<strong>${escapeHtml(who)}</strong> — reported on the map on ${span} while on ${escapeHtml(t.ar)}.` });
+            else out.push({ rank: 3, html: `<strong>${escapeHtml(who)}</strong> — on ${escapeHtml(t.ar)} (${span})${vac.note ? ` · ${escapeHtml(vac.note)}` : ""}.` });
+        } else if (dayOver && !withData.has(key)) {
+            out.push({ rank: 0, html: `<strong>${escapeHtml(who)}</strong> — غياب · no device data and no vacancy on ${date}.` });
+        }
+    });
+    return out.sort((a, b) => a.rank - b.rank || a.html.localeCompare(b.html))
+              .map(a => ({ level: ["over", "warn", "warn", "info"][a.rank], html: a.html }));
+}
+function loadDismissedVacancyAlerts() {
+    try {
+        const saved = JSON.parse(localStorage.getItem(DISMISSED_VACANCY_ALERTS_KEY) || "[]");
+        return new Set(Array.isArray(saved) ? saved.filter(x => typeof x === "string") : []);
+    } catch (_) { return new Set(); }
+}
+function saveDismissedVacancyAlerts(dismissed) {
+    try { localStorage.setItem(DISMISSED_VACANCY_ALERTS_KEY, JSON.stringify([...dismissed])); } catch (_) {}
+}
+function vacancyAlertId(alert) { return `${alert.level}:${alert.html}`; }
+function dismissVacancyAlert(id) {
+    const dismissed = loadDismissedVacancyAlerts();
+    dismissed.add(id); saveDismissedVacancyAlerts(dismissed); renderVacancyAlerts();
+}
+function renderVacancyAlerts() {
+    const panel = document.getElementById("vacancyAlerts");
+    if (!panel) return;
+    const alerts = buildVacancyAlerts(document.getElementById('dateSelect')?.value).filter(a => a.level === 'over');
+    const list = document.getElementById("vacAlertList");
+    if (!list) return;
+    const activeWarnIds = new Set(alerts.filter(a => a.level === "warn").map(vacancyAlertId));
+    const dismissed = loadDismissedVacancyAlerts();
+    const stillDismissed = new Set([...dismissed].filter(id => activeWarnIds.has(id)));
+    if (stillDismissed.size !== dismissed.size) saveDismissedVacancyAlerts(stillDismissed);
+    const visibleAlerts = alerts.filter(a => a.level !== "warn" || !stillDismissed.has(vacancyAlertId(a)));
+    const shown = visibleAlerts.slice(0, MAX_VACANCY_ALERTS);
+    panel.hidden = !visibleAlerts.length || !session;
+    list.replaceChildren();
+    shown.forEach(a => {
+        const li = document.createElement("li");
+        li.className = `vac-alert ${a.level}`;
+        const message = document.createElement("span");
+        message.className = "vac-alert-text"; message.innerHTML = a.html;
+        li.append(message);
+        if (a.level === "warn") {
+            li.classList.add("dismissible");
+            const dismiss = document.createElement("button");
+            dismiss.type = "button"; dismiss.className = "vac-alert-dismiss"; dismiss.textContent = "×";
+            dismiss.title = "Dismiss this yellow alert"; dismiss.setAttribute("aria-label", "Dismiss this yellow alert");
+            dismiss.addEventListener("click", () => dismissVacancyAlert(vacancyAlertId(a)));
+            li.append(dismiss);
+        }
+        list.append(li);
+    });
+    if (visibleAlerts.length > shown.length) {
+        const more = document.createElement("li");
+        more.className = "vac-more";
+        more.textContent = `+ ${visibleAlerts.length - shown.length} more — open the Project tab to review credits.`;
+        list.append(more);
+    }
+    const countEl = document.getElementById("vacAlertCount");
+    if (countEl) countEl.textContent = visibleAlerts.length ? String(visibleAlerts.length) : "";
+}
+
+// ============================================================
+// SETTINGS TAB
+// ============================================================
+function renderSettings() {
+    const tbody = document.querySelector('#settingsTable tbody');
+    if (!tbody || !session || session.role !== 'admin') return;
+    const q = (document.getElementById('searchSettingsDevices')?.value || "").toLowerCase();
+    const keys = sortedKeys(allDeviceKeys()).filter(k => !q || (names[k] || k).toLowerCase().includes(q) || k.includes(q));
+    if (!keys.length) { tbody.innerHTML = `<tr><td colspan="6" style="text-align:center;color:#888;padding:1rem;">${q ? 'No matching devices.' : 'No devices loaded.'}</td></tr>`; return; }
+    tbody.innerHTML = keys.map(key => {
+        const isNid = /^\d{14}$/.test(key);
+        const nameVal = names[key] || "";
+        const rawIds = rawDeviceIdsForKey(key).join(", ");
+        const isHidden = hidden.has(key);
+        const keyAttr = escapeAttr(key);
+        const label = isNid
+            ? `<span class="device-label">${escapeHtml(key)}</span>`
+            : `<span class="device-label">${escapeHtml(key)}</span><span class="badge badge-hidden" style="margin-left:.35rem;">no NID</span>`;
+        const nameInput = isNid
+            ? `<input class="name-input-settings" data-key="${keyAttr}" placeholder="Assign name…" value="${escapeAttr(nameVal)}">`
+            : `<span style="font-size:.75rem;color:#a55;">Cannot name — no NID registered</span>`;
+        const assignedProject = deviceProject[key] || "";
+        const projectCell = projects.length
+            ? `<select class="project-select" data-key="${keyAttr}" aria-label="Project for ${escapeAttr(key)}">
+                   <option value="">Unassigned</option>
+                   ${projects.map(p => `<option value="${escapeAttr(p.id)}"${p.id === assignedProject ? ' selected' : ''}>${escapeHtml(p.name)}</option>`).join('')}
+               </select>`
+            : `<span style="font-size:.75rem;color:#889;">Create a project first</span>`;
+        return `<tr draggable="true" data-key="${keyAttr}">
+            <td><span class="drag-handle" title="Drag to reorder">⠿</span></td>
+            <td><button class="vis-toggle ${isHidden ? 'hidden' : ''}" data-key="${keyAttr}" title="${isHidden ? 'Hidden on Dashboard — click to show' : 'Visible on Dashboard — click to hide'}">${isHidden ? '🙈' : '👁'}</button></td>
+            <td>${label}</td><td>${nameInput}</td><td>${projectCell}</td>
+            <td><span class="raw-dev">${escapeHtml(rawIds) || "—"}</span></td>
+        </tr>`;
+    }).join('');
+    tbody.querySelectorAll('.project-select').forEach(sel => {
+        sel.addEventListener('change', () => {
+            const key = sel.dataset.key;
+            if (sel.value) deviceProject[key] = sel.value; else delete deviceProject[key];
+            saveDeviceProject(); renderProjects(); renderSummary(); renderProjectTab();
+        });
+    });
+    tbody.querySelectorAll('.name-input-settings').forEach(inp => {
+        const key = inp.dataset.key;
+        inp.addEventListener('input', () => { const v = inp.value.trim(); if (v) names[key] = v; else delete names[key]; saveNames(); renderSummary(); });
+    });
+    tbody.querySelectorAll('.vis-toggle').forEach(btn => {
+        btn.addEventListener('click', () => {
+            const key = btn.dataset.key;
+            if (hidden.has(key)) hidden.delete(key); else hidden.add(key);
+            saveHidden(); renderSettings(); renderSummary();
+        });
+    });
+    let dragKey = null;
+    tbody.querySelectorAll('tr[data-key]').forEach(tr => {
+        tr.addEventListener('dragstart', e => { dragKey = tr.dataset.key; tr.classList.add('dragging'); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', dragKey); });
+        tr.addEventListener('dragend', () => { tr.classList.remove('dragging'); tbody.querySelectorAll('tr.drag-over').forEach(r => r.classList.remove('drag-over')); dragKey = null; });
+        tr.addEventListener('dragover', e => { if (!dragKey || tr.dataset.key === dragKey) return; e.preventDefault(); e.dataTransfer.dropEffect = 'move'; tr.classList.add('drag-over'); });
+        tr.addEventListener('dragleave', () => tr.classList.remove('drag-over'));
+        tr.addEventListener('drop', e => {
+            e.preventDefault(); tr.classList.remove('drag-over');
+            const targetKey = tr.dataset.key;
+            if (!dragKey || !targetKey || dragKey === targetKey) return;
+            const displayed = [...tbody.querySelectorAll('tr[data-key]')].map(r => r.dataset.key);
+            const fromIdx = displayed.indexOf(dragKey), toIdx = displayed.indexOf(targetKey);
+            if (fromIdx < 0 || toIdx < 0) return;
+            displayed.splice(fromIdx, 1); displayed.splice(toIdx, 0, dragKey);
+            order = displayed; saveOrder(); renderSettings(); renderSummary();
+        });
+    });
+}
+
+// ============================================================
+// HELPERS
+// ============================================================
+function escapeHtml(s) { return String(s ?? "").replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c])); }
+function escapeAttr(s) { return escapeHtml(s); }
+
+// ============================================================
+// ATTENDANCE REPORTS
+// ============================================================
+function reportProjectId(which) {
+    if (session && session.role !== 'admin') return session.projectId || '';
+    const el = document.getElementById(which === 'team' ? 'teamReportProject' : 'employeeReportProject');
+    return el ? el.value : '';
+}
+function reportKeys(pid) {
+    if (session && session.role !== 'admin') return projectDeviceKeys(session.projectId);
+    if (pid && pid !== '*') return projectDeviceKeys(pid);
+    return sortedKeys([...new Set([...allDeviceKeys(), ...Object.keys(deviceProject || {})])].filter(k => !!deviceProject[k]));
+}
+function renderReportControls() {
+    const teamProject = document.getElementById('teamReportProject');
+    const empProject = document.getElementById('employeeReportProject');
+    const isAdmin = !!session && session.role === 'admin';
+    [teamProject, empProject].forEach(sel => {
+        if (!sel) return;
+        const old = sel.value;
+        sel.replaceChildren();
+        if (isAdmin) sel.add(new Option('All projects', '*'));
+        projects.forEach(p => sel.add(new Option(p.name, p.id)));
+        if (!isAdmin) { sel.value = session?.projectId || ''; sel.disabled = true; }
+        else { sel.disabled = false; sel.value = [...sel.options].some(o => o.value === old) ? old : '*'; }
+    });
+    ['teamReportFrom','employeeReportFrom','teamReportTo','employeeReportTo'].forEach(id => {
+        const el = document.getElementById(id); if (el && !el.value) el.value = todayISO();
+    });
+    refreshEmployeeReportKeys();
+}
+function refreshEmployeeReportKeys() {
+    const sel = document.getElementById('employeeReportKey');
+    if (!sel) return;
+    const old = sel.value;
+    sel.replaceChildren();
+    const keys = reportKeys(reportProjectId('employee'));
+    keys.forEach(key => { const label = names[key] || vacancyDeviceLabel(key) || key; sel.add(new Option(label, key)); });
+    if (!keys.length) sel.add(new Option('No employees assigned to this project', ''));
+    sel.value = keys.includes(old) ? old : (keys[0] || '');
+}
+function reportDates(prefix) {
+    const from = document.getElementById(prefix + 'From').value;
+    const to = document.getElementById(prefix + 'To').value;
+    if (!from || !to || from > to) { alert('Please select a valid date range (From must be on or before To).'); return null; }
+    const dates = [];
+    const start = new Date(from + 'T12:00:00');
+    const end = new Date(to + 'T12:00:00');
+    for (const d = new Date(start); d <= end; d.setDate(d.getDate() + 1)) {
+        dates.push(`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`);
+        if (dates.length > 366) { alert('Please select a period of 366 days or less.'); return null; }
+    }
+    return dates;
+}
+function reportStatus(key, dateISO) {
+    if (dateISO > todayISO()) return 'future';
+    const rawIds = rawDeviceIdsForKey(key);
+    const present = rows.some(r => normalizeDate(r.Date) === dateISO && rawIds.includes((r['Device ID'] || '').trim()) && String(r.Event || '').trim().toUpperCase() === 'WORK_EVENT');
+    if (present) return 'present';
+    if (vacancyForDeviceKey(key, dateISO)) return 'vacancy';
+    return 'absent';
+}
+function reportAreasForKey(key) {
+    const pid = session && session.role !== 'admin' ? session.projectId : (deviceProject[key] || '');
+    return namedAreas.filter(a => !a.projectId || a.projectId === pid);
+}
+function reportAreaAt(lat, lng, areas) {
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
+    const point = L.latLng(lat, lng);
+    let best = null;
+    areas.forEach(area => { if (point.distanceTo(L.latLng(area.lat, area.lng)) <= area.radius && (!best || area.radius < best.radius)) best = area; });
+    return best;
+}
+function reportWorkingTime(key, dateISO) {
+    const areas = reportAreasForKey(key);
+    if (!areas.length) return null;
+    const path = getPathForDeviceOnDate(key, dateISO).map(p => ({ ...p, area: reportAreaAt(p.lat, p.lng, areas), seconds: parseTimeToSeconds(p.time) }));
+    const inside = path.filter(p => p.area && Number.isFinite(p.seconds));
+    if (!inside.length) return null;
+    const first = inside[0], last = inside[inside.length - 1];
+    const durationSeconds = last.seconds - first.seconds;
+    if (durationSeconds < 0) return null;
+    return { seconds: durationSeconds, arrival: formatTimeHM(first.time), departure: formatTimeHM(last.time), arrivalArea: first.area.name, departureArea: last.area.name };
+}
+function formatWorkDuration(seconds) {
+    if (!Number.isFinite(seconds) || seconds < 0) return '—';
+    const totalMinutes = Math.floor(seconds / 60);
+    const hours = Math.floor(totalMinutes / 60);
+    const minutes = totalMinutes % 60;
+    return `${hours}h ${String(minutes).padStart(2, '0')}m`;
+}
+function weekdayAbbr(dateISO) {
+    const d = new Date(dateISO + 'T12:00:00');
+    return isNaN(d) ? '' : d.toLocaleDateString(undefined, { weekday: 'short' });
+}
+function renderAttendanceReport(targetId, keys, dates, title) {
+    const target = document.getElementById(targetId);
+    if (!target) return;
+    if (!keys.length) { target.innerHTML = '<p>No employees found for this project.</p>'; return; }
+    const statusText = { present: 'Present', absent: 'Absent', vacancy: 'Vacancy', future: '—' };
+    const totals = { present: 0, absent: 0, vacancy: 0, seconds: 0 };
+    let html = `<div class="report-actions"><strong>${escapeHtml(title)}</strong><button type="button" onclick="printAttendanceReport('${targetId}')">Print / Save PDF</button></div>`;
+    html += '<div class="report-table-wrap"><table class="report-table"><thead><tr><th>Employee</th><th>Present</th><th>Absent</th><th>Vacancy</th><th>Working hours</th>';
+    dates.forEach(d => html += `<th><span class="report-date-head">${escapeHtml(d.slice(5))}<small>${escapeHtml(weekdayAbbr(d))}</small></span></th>`);
+    html += '</tr></thead><tbody>';
+    keys.forEach(key => {
+        const counts = { present: 0, absent: 0, vacancy: 0 };
+        let employeeSeconds = 0;
+        const dayCells = dates.map(date => {
+            const status = reportStatus(key, date);
+            const work = status === 'future' ? null : reportWorkingTime(key, date);
+            if (status !== 'future') counts[status]++;
+            if (work) employeeSeconds += work.seconds;
+            let detail = '';
+            if (status === 'present' && work) {
+                detail = `<small class="report-hours" title="${escapeAttr(work.arrivalArea)} → ${escapeAttr(work.departureArea)}">${escapeHtml(formatWorkDuration(work.seconds))}<br>${escapeHtml(work.arrival)}–${escapeHtml(work.departure)}</small>`;
+            } else if (status === 'vacancy') {
+                const vac = vacancyForDeviceKey(key, date);
+                if (vac) {
+                    const t = vacancyType(vac.typeId);
+                    if (t) detail = `<span class="report-vac-type">${escapeHtml(t.ar)}</span>`;
+                }
+            }
+            return `<td class="${status === 'future' ? '' : 'report-' + (status === 'vacancy' ? 'vac' : status)}">${statusText[status]}${detail}</td>`;
+        }).join('');
+        Object.keys(counts).forEach(k => totals[k] += counts[k]);
+        totals.seconds += employeeSeconds;
+        const name = names[key] || vacancyDeviceLabel(key) || key;
+        html += `<tr><th>${escapeHtml(name)}</th><td>${counts.present}</td><td>${counts.absent}</td><td>${counts.vacancy}</td><td><strong>${escapeHtml(formatWorkDuration(employeeSeconds))}</strong></td>${dayCells}</tr>`;
+    });
+    html += `<tr><th>Total</th><td>${totals.present}</td><td>${totals.absent}</td><td>${totals.vacancy}</td><td><strong>${escapeHtml(formatWorkDuration(totals.seconds))}</strong></td>${dates.map(() => '<td></td>').join('')}</tr>`;
+    html += '</tbody></table></div>';
+    target.innerHTML = html;
+}
+function printAttendanceReport(targetId) {
+    const target = document.getElementById(targetId);
+    const section = target && target.closest('.settings-section');
+    if (!target || !section) return;
+    document.querySelectorAll('#tab-report .settings-section.print-active').forEach(el => el.classList.remove('print-active'));
+    document.querySelectorAll('#tab-report .print-selected').forEach(el => el.classList.remove('print-selected'));
+    section.classList.add('print-active');
+    target.classList.add('print-selected');
+    document.body.classList.add('printing-report');
+    const cleanup = () => {
+        document.body.classList.remove('printing-report');
+        section.classList.remove('print-active');
+        target.classList.remove('print-selected');
+        window.removeEventListener('afterprint', cleanup);
+    };
+    window.addEventListener('afterprint', cleanup, { once: true });
+    window.print();
+    setTimeout(cleanup, 1500);
+}
+
+// ============================================================
+// EVENT WIRING
+// ============================================================
+document.getElementById('loginForm').addEventListener('submit', handleSignIn);
+document.getElementById('signOutBtn').addEventListener('click', signOut);
+document.getElementById('projectForm').addEventListener('submit', e => {
+    e.preventDefault();
+    const input = document.getElementById('newProjectName');
+    const name = input.value.trim();
+    if (!name) return;
+    projects.push({ id: newId(), name });
+    saveProjects(); input.value = "";
+    renderProjects(); renderSettings(); renderProjectTab();
+});
+document.getElementById('userForm').addEventListener('submit', addPmAccount);
+document.getElementById('vacForm').addEventListener('submit', addVacancy);
+document.getElementById('vacType').addEventListener('change', syncVacancyToInput);
+document.getElementById('vacToMode').addEventListener('change', syncVacancyToInput);
+document.getElementById('vacProject').addEventListener('change', renderProjectTab);
+document.getElementById('teamReportProject').addEventListener('change', () => { document.getElementById('teamReportResult').innerHTML = ''; });
+document.getElementById('employeeReportProject').addEventListener('change', () => { refreshEmployeeReportKeys(); document.getElementById('employeeReportResult').innerHTML = ''; });
+document.getElementById('teamReportForm').addEventListener('submit', e => {
+    e.preventDefault();
+    const dates = reportDates('teamReport'); if (!dates) return;
+    const pid = reportProjectId('team');
+    const keys = reportKeys(pid);
+    const label = pid === '*' ? 'All projects' : (projectName(pid) || 'Project');
+    renderAttendanceReport('teamReportResult', keys, dates, `Full team attendance · ${label} · ${dates[0]} to ${dates[dates.length-1]}`);
+});
+document.getElementById('employeeReportForm').addEventListener('submit', e => {
+    e.preventDefault();
+    const dates = reportDates('employeeReport'); if (!dates) return;
+    const key = document.getElementById('employeeReportKey').value;
+    if (!key) { alert('No employee is available for this project.'); return; }
+    const label = names[key] || vacancyDeviceLabel(key) || key;
+    renderAttendanceReport('employeeReportResult', [key], dates, `Employee attendance · ${label} · ${dates[0]} to ${dates[dates.length-1]}`);
+});
+document.getElementById('vacYear').addEventListener('change', renderVacancies);
+window.addEventListener('online', () => { if (canPushSettings()) pushSettingsNow(); });
+window.addEventListener('pagehide', flushPendingSettingsPush);
+document.getElementById('search').addEventListener('input', render);
+document.getElementById('eventFilter').addEventListener('change', render);
+document.getElementById('deviceFilter').addEventListener('change', render);
+document.getElementById('reloadBtn').addEventListener('click', () => fetchData(false));
+document.getElementById('showAllDevices').checked = showAllDevices;
+document.getElementById('showAllDevices').addEventListener('change', e => { setShowAll(e.target.checked); renderSummary(); });
+document.getElementById('dashboardProjectSelect').addEventListener('change', e => {
+    selectedDashboardProject = e.target.value || '*';
+    buildDateSelect(); renderSummary();
+});
+const mapResizeObserver = new ResizeObserver(resizeMapToTable);
+mapResizeObserver.observe(document.getElementById('summaryWrap'));
+document.getElementById('pcClose').addEventListener('click', closePointCollector);
+document.getElementById('pcCancel').addEventListener('click', closePointCollector);
+document.getElementById('pcSave').addEventListener('click', savePointFromCollector);
+document.getElementById('resetOrderBtn').addEventListener('click', () => {
+    if (!confirm("Clear the saved custom order? (Names and visibility are kept.)")) return;
+    order = []; saveOrder(); renderSettings(); renderSummary();
+});
+document.getElementById('clearNamesBtn').addEventListener('click', () => {
+    if (!confirm("Remove all saved device names from this browser?")) return;
+    names = {}; saveNames(); renderSettings(); renderSummary(); render();
+});
+document.getElementById('searchProjectDevices').addEventListener('input', renderProjectDevices);
+document.getElementById('searchAreas').addEventListener('input', renderAreas);
+document.getElementById('searchVac').addEventListener('input', renderVacancies);
+document.getElementById('searchProjects').addEventListener('input', () => { renderProjects(); });
+document.getElementById('searchSettingsDevices').addEventListener('input', renderSettings);
+
+// ============================================================
+// INITIAL LOAD
+// ============================================================
+initSectionToggles();
+initTheme();
+startClock();
+initAlarm();
+fetchSettingsFromSheet('boot');
+settingsReadyPromise.then(ready => {
+    if (!ready) { document.getElementById('loginGate').hidden = false; document.getElementById('loginError').textContent = 'Could not load saved settings from Google Sheets. Check the connection and reload; no changes were uploaded.'; return; }
+    if (session) { document.getElementById('loginGate').hidden = true; applyRoleUi(); if (pendingVacancyUpload) queueSettingsPush(); startData(); }
+    else document.getElementById('loginUser').focus();
+});
+setInterval(() => { if (settingsBootSynced) fetchSettingsFromSheet('poll'); }, 30000);
+setInterval(updateLocationFlashes, 250);
+</script>
+</body>
+</html>
