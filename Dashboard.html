@@ -393,7 +393,7 @@
         </div>
     </div>
 </header>
-<p id="status" class="loading">Connecting to Google Sheet...</p>
+<p id="status" class="loading">Connecting to Google Drive...</p>
 
 <div class="tab-panel" id="tab-raw" hidden>
     <div id="controls" style="display:none;">
@@ -624,7 +624,7 @@
                     <tbody></tbody>
                 </table>
             </div>
-            <p class="mapping-note">Names, order, visibility, and project assignment live in this browser and, when connected, in the Settings tab of the Google Sheet.</p>
+            <p class="mapping-note">Names, order, visibility, and project assignment live in this browser and, when connected, in Google Drive.</p>
         </div>
     </div>
 </div>
@@ -650,8 +650,8 @@
 // ============================================================
 // CONFIGURATION
 // ============================================================
-const SHEET_ID = "1kU1mcr237FoOMVvONYlHlpTXZzOKRQdtnesik_hvw2A";
-const GID = "245138740";
+const DATA_SHEET_ID = "1kU1mcr237FoOMVvONYlHlpTXZzOKRQdtnesik_hvw2A";
+const DATA_GID = "245138740";
 const NAMES_KEY = "deviceNamesByNID_v1";
 const ORDER_KEY = "deviceOrderByKey_v1";
 const HIDDEN_KEY = "deviceHiddenByKey_v1";
@@ -664,14 +664,13 @@ const USERS_KEY = 'pmUsers_v1';
 const DEVICE_PROJECT_KEY = 'deviceProjectByNID_v1';
 const VACANCY_KEY = 'projectVacancies_v1';
 const SESSION_KEY = 'dashboardSession_v1';
-const SETTINGS_GID = '699119048';
 const SETTINGS_UPDATED_AT_KEY = 'settingsUpdatedAt_v1';
 const SYNC_SECRET = 'dashboard-sync-2026-11';
 const ALARM_KEY = 'dailyAlarm_v1';
 const SECTION_STATE_KEY = 'sectionState_v1';
 const THEME_KEY = 'dashboardTheme_v1';
 
-const SETTINGS_SYNC_URL = "https://script.google.com/macros/s/AKfycbwOaDfZdwuHjIJsbsqlWmD-KNnYf0xcRciKiNo6rLctS1ckup81lbcaMd8dkls65CJD/exec";
+const SETTINGS_SYNC_URL = "https://script.google.com/macros/s/AKfycbx1GIKwhH0_qTDk5gdqG5VjjQjLTIkJvObLcavIIXVBeH0XL1qd-TzkUpgEGvmaLMa2/exec";
 const ADMIN_USER = "Ahmed Zekri";
 const ADMIN_HASH = "40086770d9cbe77a23e32aabe935c3054d6542634d2992ed562e401ec0837cb6";
 
@@ -702,8 +701,8 @@ let selectedMapKey = null;
 let projects = loadProjects(), pmUsers = loadUsers(), deviceProject = loadDeviceProject();
 let vacancies = loadVacancies(), session = loadSession(), dataStarted = false;
 const settingsSyncUrl = SETTINGS_SYNC_URL;
-let lastSheetUpdatedAt = 0, settingsBootSynced = false, settingsSaveTimer = null;
-let applyingRemoteSettings = false, settingsSheetEmptyAtBoot = null, settingsInitialPushDone = false;
+let lastDriveUpdatedAt = 0, settingsBootSynced = false, settingsSaveTimer = null;
+let applyingRemoteSettings = false, settingsDriveEmptyAtBoot = null, settingsInitialPushDone = false;
 let resolveSettingsReady;
 const settingsReadyPromise = new Promise(resolve => { resolveSettingsReady = resolve; });
 let pendingVacancyUpload = false;
@@ -1284,16 +1283,16 @@ function renderUsers() {
 async function handleSignIn(e) {
     e.preventDefault();
     const error = document.getElementById("loginError");
-    error.textContent = 'Loading saved settings from Google Sheets…';
+    error.textContent = 'Loading saved settings from Google Drive…';
     const ready = await settingsReadyPromise;
-    if (!ready) { error.textContent = 'Could not load saved settings from Google Sheets. Check the connection and reload; no changes were uploaded.'; return; }
+    if (!ready) { error.textContent = 'Could not load saved settings from Google Drive. Check the connection and reload; no changes were uploaded.'; return; }
     const username = document.getElementById("loginUser").value.trim();
     const password = document.getElementById("loginPass").value;
     if (!username || !password) { error.textContent = "Enter both a username and a password."; return; }
     session = await signIn(username, password);
     document.getElementById("loginPass").value = "";
     if (!session) {
-        fetchSettingsFromSheet('poll');
+        fetchSettingsFromDrive('poll');
         error.textContent = pmUsers.length ? "Username or password is not correct." : "Username or password is not correct. No PM accounts have synced yet.";
         return;
     }
@@ -1362,23 +1361,23 @@ function setSyncStatus(text) { console.log('[settings-sync]', text); const el = 
 function canPushSettings() { if (!session) return false; if (session.role === 'admin') return true; return settingsBootSynced; }
 function queueSettingsPush() {
     if (applyingRemoteSettings || !canPushSettings()) return;
-    if (!settingsSyncUrl) { setSyncStatus('No Apps Script URL configured.'); return; }
+    if (!settingsSyncUrl) { setSyncStatus('No Apps Script web app URL configured.'); return; }
     clearTimeout(settingsSaveTimer);
     settingsSaveTimer = setTimeout(() => pushSettingsNow('change'), 3000);
 }
 function pushSettingsNow() {
     if (!canPushSettings()) return;
-    if (!settingsSyncUrl) { setSyncStatus('No Apps Script URL configured.'); return; }
+    if (!settingsSyncUrl) { setSyncStatus('No Apps Script web app URL configured.'); return; }
     if (!navigator.onLine) { setSyncStatus('Offline.'); return; }
     const settings = currentSettingsBundle();
     const payload = JSON.stringify({ key: SYNC_SECRET, settings });
-    lastSheetUpdatedAt = settings.updatedAt;
-    localStorage.setItem(SETTINGS_UPDATED_AT_KEY, String(lastSheetUpdatedAt));
+    lastDriveUpdatedAt = settings.updatedAt;
+    localStorage.setItem(SETTINGS_UPDATED_AT_KEY, String(lastDriveUpdatedAt));
     fetch(settingsSyncUrl, { method: 'POST', body: payload, headers: { 'Content-Type': 'text/plain;charset=utf-8' } })
         .then(res => { if (!res.ok) throw new Error('HTTP ' + res.status); setSyncStatus('Settings saved.'); })
         .catch(() => {
             if (navigator.sendBeacon) { navigator.sendBeacon(settingsSyncUrl, new Blob([payload], { type: 'text/plain' })); setSyncStatus('Settings sent.'); }
-            else setSyncStatus('Could not reach the Apps Script URL.');
+            else setSyncStatus('Could not reach the Apps Script web app URL.');
         });
 }
 function flushPendingSettingsPush() {
@@ -1387,7 +1386,7 @@ function flushPendingSettingsPush() {
     const payload = JSON.stringify({ key: SYNC_SECRET, settings: currentSettingsBundle() });
     if (navigator.sendBeacon) navigator.sendBeacon(settingsSyncUrl, new Blob([payload], { type: 'text/plain' }));
 }
-function fetchSettingsFromSheet(mode) {
+function fetchSettingsFromDrive(mode) {
     let finished = false;
     const finishBoot = ok => {
         if (mode !== 'boot' || finished) return;
@@ -1395,57 +1394,53 @@ function fetchSettingsFromSheet(mode) {
         if (ok) settingsBootSynced = true;
         resolveSettingsReady(ok);
     };
-    window.settingsSheetCallback = function(response) {
+    window.settingsDriveCallback = function(response) {
         try {
-            if (!response || response.status === 'error' || !response.table || !Array.isArray(response.table.rows)) throw new Error('Google Sheets returned an invalid response');
-            const cell = response.table && response.table.rows && response.table.rows[0] && response.table.rows[0].c && response.table.rows[0].c[0];
-            const raw = cell && typeof cell.v === 'string' ? cell.v : '';
-            if (!raw) {
-                // An explicitly empty settings range is not authorization to overwrite data.
-                settingsSheetEmptyAtBoot = true;
+            if (!response || response.status === 'error') throw new Error('Google Drive returned an invalid response');
+            const bundle = response.settings;
+            if (!bundle) {
+                settingsDriveEmptyAtBoot = true;
                 finishBoot(true);
                 return;
             }
-            const bundle = JSON.parse(raw);
-            if (!bundle || typeof bundle.updatedAt !== 'number') throw new Error('invalid settings bundle');
+            if (typeof bundle.updatedAt !== 'number') throw new Error('invalid settings bundle');
             if (mode === 'boot') {
-                settingsSheetEmptyAtBoot = false;
+                settingsDriveEmptyAtBoot = false;
                 const localUpdatedAt = Number(localStorage.getItem(SETTINGS_UPDATED_AT_KEY)) || 0;
                 if (bundle.updatedAt >= localUpdatedAt) {
-                    lastSheetUpdatedAt = bundle.updatedAt;
+                    lastDriveUpdatedAt = bundle.updatedAt;
                     applySettingsBundle(bundle);
-                    setSyncStatus('Settings loaded.');
+                    setSyncStatus('Settings loaded from Google Drive.');
                 } else {
-                    lastSheetUpdatedAt = bundle.updatedAt;
+                    lastDriveUpdatedAt = bundle.updatedAt;
                     pendingVacancyUpload = true;
                 }
                 finishBoot(true);
-                if (session && session.role === 'admin' && settingsSheetEmptyAtBoot && !settingsInitialPushDone) {
+                if (session && session.role === 'admin' && settingsDriveEmptyAtBoot && !settingsInitialPushDone) {
                     settingsInitialPushDone = true;
                     pushSettingsNow();
                 }
-            } else if (settingsBootSynced && bundle.updatedAt > lastSheetUpdatedAt) {
-                lastSheetUpdatedAt = bundle.updatedAt;
+            } else if (settingsBootSynced && bundle.updatedAt > lastDriveUpdatedAt) {
+                lastDriveUpdatedAt = bundle.updatedAt;
                 applySettingsBundle(bundle);
-                setSyncStatus('Updated.');
+                setSyncStatus('Settings updated from Drive.');
             }
         } catch (err) {
-            console.warn('[settings-sync] read failed; keeping local data untouched', err);
-            if (mode === 'boot') { settingsSheetEmptyAtBoot = null; finishBoot(false); setSyncStatus('Could not load saved settings from Google Sheets.'); }
+            console.warn('[settings-sync] Drive read failed; keeping local data untouched', err);
+            if (mode === 'boot') { settingsDriveEmptyAtBoot = null; finishBoot(false); setSyncStatus('Could not load saved settings from Google Drive.'); }
         }
     };
     const script = document.createElement('script');
-    script.src = `https://docs.google.com/spreadsheets/d/${SHEET_ID}/gviz/tq?tqx=out:json;responseHandler:settingsSheetCallback&headers=0&gid=${SETTINGS_GID}`;
+    script.src = `${settingsSyncUrl}?key=${encodeURIComponent(SYNC_SECRET)}&callback=settingsDriveCallback&ts=${Date.now()}`;
     script.onerror = () => {
-        if (mode === 'boot') { settingsSheetEmptyAtBoot = null; finishBoot(false); setSyncStatus('Could not load saved settings from Google Sheets.'); }
+        if (mode === 'boot') { settingsDriveEmptyAtBoot = null; finishBoot(false); setSyncStatus('Could not load saved settings from Google Drive.'); }
     };
     document.body.appendChild(script);
     setTimeout(() => {
         if (script.parentNode) script.parentNode.removeChild(script);
-        if (mode === 'boot' && !finished) { settingsSheetEmptyAtBoot = null; finishBoot(false); setSyncStatus('Google Sheets settings read timed out; no changes were uploaded.'); }
+        if (mode === 'boot' && !finished) { settingsDriveEmptyAtBoot = null; finishBoot(false); setSyncStatus('Google Drive settings read timed out; no changes were uploaded.'); }
     }, 10000);
 }
-
 // ============================================================
 // TABS
 // ============================================================
@@ -1491,7 +1486,7 @@ function fetchData(isAutoRefresh = false) {
                 if (wasLoaded) detectNewLocations(previousRows, newRows);
                 buildFilters(); buildDateSelect(); render(); renderSummary();
                 renderSettings(); renderProjects(); renderProjectTab();
-                if (session && settingsBootSynced && settingsSheetEmptyAtBoot && !settingsInitialPushDone) { settingsInitialPushDone = true; pushSettingsNow(); }
+                if (session && settingsBootSynced && settingsDriveEmptyAtBoot && !settingsInitialPushDone) { settingsInitialPushDone = true; pushSettingsNow(); }
                 document.getElementById('controls').style.display = 'flex';
                 document.getElementById('stats').style.display = 'block';
                 document.getElementById('tableWrap').style.display = 'block';
@@ -1507,7 +1502,7 @@ function fetchData(isAutoRefresh = false) {
             setRefreshIndicator(false);
         }
     };
-    const url = `https://docs.google.com/spreadsheets/d/${SHEET_ID}/gviz/tq?tqx=out:json;responseHandler:googleSheetCallback&headers=1&gid=${GID}`;
+    const url = `https://docs.google.com/spreadsheets/d/${DATA_SHEET_ID}/gviz/tq?tqx=out:json;responseHandler:googleSheetCallback&headers=1&gid=${DATA_GID}`;
     const script = document.createElement('script');
     script.src = url;
     script.onerror = () => {
@@ -2696,13 +2691,13 @@ initSectionToggles();
 initTheme();
 startClock();
 initAlarm();
-fetchSettingsFromSheet('boot');
+fetchSettingsFromDrive('boot');
 settingsReadyPromise.then(ready => {
-    if (!ready) { document.getElementById('loginGate').hidden = false; document.getElementById('loginError').textContent = 'Could not load saved settings from Google Sheets. Check the connection and reload; no changes were uploaded.'; return; }
+    if (!ready) { document.getElementById('loginGate').hidden = false; document.getElementById('loginError').textContent = 'Could not load saved settings from Google Drive. Check the connection and reload; no changes were uploaded.'; return; }
     if (session) { document.getElementById('loginGate').hidden = true; applyRoleUi(); if (pendingVacancyUpload) queueSettingsPush(); startData(); }
     else document.getElementById('loginUser').focus();
 });
-setInterval(() => { if (settingsBootSynced) fetchSettingsFromSheet('poll'); }, 30000);
+setInterval(() => { if (settingsBootSynced) fetchSettingsFromDrive('poll'); }, 30000);
 setInterval(updateLocationFlashes, 250);
 </script>
 </body>
