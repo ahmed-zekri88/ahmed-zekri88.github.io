@@ -240,6 +240,9 @@
     .device-row.clickable:hover { background:#f0f4ff; }
     .device-row.selected { background:#e6efff; }
     .device-row.selected .device-label { font-weight:800; color:#173a8a; }
+    .log-tag { display:inline-block; margin-left:.35rem; padding:1px 6px; border-radius:9px; font-size:.68rem; font-weight:800; white-space:nowrap; }
+    .log-tag.on-way { background:#fff3cd; color:#7a5b00; border:1px solid #f0d98b; }
+    .log-tag.absent { background:#fde2e2; color:#8a1c1c; border:1px solid #efb7bd; direction:rtl; }
     #areaStatus { font-size:.75rem; color:#526079; }
     #areaStatus:empty { display:none; }
     #areaList { display:flex; gap:.4rem; flex-wrap:wrap; padding:0; margin:0; list-style:none; }
@@ -1973,7 +1976,7 @@ function renderSummary() {
         const arriveRaw = hasEntries ? entries[0].Time : "";
         const latestRaw = hasEntries ? entries[entries.length - 1].Time : "";
         const isNid = /^\d{14}$/.test(key);
-        let arriveArea = "", lastArea = "";
+        let arriveArea = "", lastArea = "", arrivedAtArea = false;
         if (hasEntries) {
             const path = getPathForDeviceOnDate(key, selectedDate);
             if (path.length) {
@@ -1981,6 +1984,7 @@ function renderSummary() {
                 const lastPoint = path.find(p => formatTime(p.time) === formatTime(latestRaw)) || path[path.length - 1];
                 arriveArea = areaForPoint(arrivePoint.lat, arrivePoint.lng);
                 lastArea = areaForPoint(lastPoint.lat, lastPoint.lng);
+                arrivedAtArea = path.some(p => !!areaForPoint(p.lat, p.lng));
             }
         }
         const vac = vacancyForDeviceKey(key, selectedDate);
@@ -1990,7 +1994,9 @@ function renderSummary() {
             leave: hasEntries && dayOver ? formatTimeHM(latestRaw) : "",
             lastKnown: hasEntries && !dayOver ? formatTimeHM(latestRaw) : "",
             arriveArea, lastArea,
-            absent: !hasEntries && dayOver && !vac,
+            arrivedAtArea,
+            absent: !arrivedAtArea && dayOver && !vac,
+            onWay: !arrivedAtArea && !dayOver && !vac,
             vacText: vacancyBadgeText(vac),
             vacTitle: vacancyBadgeTitle(vac)
         };
@@ -2017,12 +2023,13 @@ function renderSummary() {
             else firstCell = `<div class="device-line"><span class="device-label">${labelText}</span><span style="font-size:.75rem;color:#a55;">⚠️ no NID registered</span></div>`;
             const arriveCell = s.arrive ? `<span class="time-cell">${s.arrive}</span>${locTag(s.arriveArea)}` : dash;
             const leaveCell  = s.leave    ? `<span class="time-cell">${s.leave}</span>${locTag(s.lastArea)}`    : dash;
-            const knownCell  = s.lastKnown? `<span class="time-cell">${s.lastKnown}</span>${locTag(s.lastArea)}`: dash;
+            const onWayTag = s.onWay ? `<span class="loc-tag">on way</span>` : "";
+            const knownCell  = s.lastKnown? `<span class="time-cell">${s.lastKnown}</span>${locTag(s.lastArea)}${onWayTag}`: `${dash}${onWayTag}`;
             const ends = [s.arrive, s.leave || s.lastKnown].filter(Boolean);
             const reported = s.hasEntries ? `${[...new Set(ends)].join(" → ")}${s.lastArea ? ` · ${s.lastArea}` : ""}` : "";
             const timeCols = statusText
                 ? `<td class="shrink vac-cell" colspan="3"><span class="vac-day${s.vacText ? "" : " absent"}" dir="rtl" title="${escapeAttr(statusTitle)}">${escapeHtml(statusText)}` +
-                  (reported ? `<span class="vac-rep" title="${escapeAttr(`Reported while on vacancy: ${reported}`)}">⚠ ${escapeHtml(reported)}</span>` : "") +
+                  (reported && s.vacText ? `<span class="vac-rep" title="${escapeAttr(`Reported while on vacancy: ${reported}`)}">⚠ ${escapeHtml(reported)}</span>` : "") +
                   `</span></td>`
                 : `<td class="shrink">${arriveCell}</td><td class="shrink">${leaveCell}</td><td class="shrink">${knownCell}</td>`;
             const rowClass = `device-row clickable${s.key === selectedMapKey ? ' selected' : ''}`;
@@ -2517,9 +2524,10 @@ function reportDates(prefix) {
 }
 function reportStatus(key, dateISO) {
     if (dateISO > todayISO()) return 'future';
-    const rawIds = rawDeviceIdsForKey(key);
-    const present = rows.some(r => normalizeDate(r.Date) === dateISO && rawIds.includes((r['Device ID'] || '').trim()) && String(r.Event || '').trim().toUpperCase() === 'WORK_EVENT');
-    if (present) return 'present';
+    const areas = reportAreasForKey(key);
+    const arrivedAtProjectArea = areas.length > 0 && getPathForDeviceOnDate(key, dateISO)
+        .some(point => !!reportAreaAt(point.lat, point.lng, areas));
+    if (arrivedAtProjectArea) return 'present';
     if (vacancyForDeviceKey(key, dateISO)) return 'vacancy';
     return 'absent';
 }
