@@ -1976,15 +1976,17 @@ function renderSummary() {
         const arriveRaw = hasEntries ? entries[0].Time : "";
         const latestRaw = hasEntries ? entries[entries.length - 1].Time : "";
         const isNid = /^\d{14}$/.test(key);
-        let arriveArea = "", lastArea = "", arrivedAtArea = false;
+        let arriveArea = "", lastArea = "", arrivedAtArea = false, lastLocationOutsideProjectAreas = false;
         if (hasEntries) {
             const path = getPathForDeviceOnDate(key, selectedDate);
             if (path.length) {
+                const projectAreas = reportAreasForKey(key);
                 const arrivePoint = path.find(p => formatTime(p.time) === formatTime(arriveRaw)) || path[0];
                 const lastPoint = path.find(p => formatTime(p.time) === formatTime(latestRaw)) || path[path.length - 1];
                 arriveArea = areaForPoint(arrivePoint.lat, arrivePoint.lng);
                 lastArea = areaForPoint(lastPoint.lat, lastPoint.lng);
-                arrivedAtArea = path.some(p => !!areaForPoint(p.lat, p.lng));
+                arrivedAtArea = path.some(p => projectAreas.some(a => reportAreaAt(p.lat, p.lng, [a])));
+                lastLocationOutsideProjectAreas = projectAreas.length > 0 && !reportAreaAt(lastPoint.lat, lastPoint.lng, projectAreas);
             }
         }
         const vac = vacancyForDeviceKey(key, selectedDate);
@@ -1996,7 +1998,7 @@ function renderSummary() {
             arriveArea, lastArea,
             arrivedAtArea,
             absent: !arrivedAtArea && dayOver && !vac,
-            onWay: !arrivedAtArea && !dayOver && !vac,
+            onWay: hasEntries && lastLocationOutsideProjectAreas && !dayOver && !vac,
             vacText: vacancyBadgeText(vac),
             vacTitle: vacancyBadgeTitle(vac)
         };
